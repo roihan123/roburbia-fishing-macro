@@ -1,4 +1,4 @@
-"""Minimalist borderless tonal GUI for the Roblox AFK Fishing Macro.
+"""Minimalist borderless tonal GUI for the Roburbia (Roblox) AFK Fishing Macro.
 
 Design:
   - Pure monochrome tonal layers (Dark = near-black + white text; Light = soft gray + white cards)
@@ -151,7 +151,7 @@ class FishingMacroApp:
         self.engine = FishingMacroEngine(self.config)
 
         self.root = tk.Tk()
-        self.root.title("Fishing Macro")
+        self.root.title("Roburbia AFK Fishing Macro")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
 
@@ -235,7 +235,7 @@ class FishingMacroApp:
         top_bar.pack(fill="x", pady=(0, 8))
         self._bg_frames.append(top_bar)
 
-        lbl_title = tk.Label(top_bar, text="FISHING MACRO", font=("Segoe UI", 9, "bold"), bd=0)
+        lbl_title = tk.Label(top_bar, text="ROBURBIA FISHING MACRO", font=("Segoe UI", 9, "bold"), bd=0)
         lbl_title.pack(side="left")
         self._muted_labels.append((lbl_title, "bg"))
 

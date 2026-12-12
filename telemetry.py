@@ -371,11 +371,11 @@ class TelemetryManager:
             return False, "URL should start with https://discord.com/api/webhooks/..."
 
         embed = {
-            "title": "Fishing Macro Connected",
-            "description": "Catch card photos and hourly recaps will appear right here.",
+            "title": "Roburbia Fishing Macro Connected",
+            "description": "Catch card photos and hourly money/catch recaps will appear right here.",
             "color": accent,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "footer": {"text": "Roblox AFK Fishing Macro"},
+            "footer": {"text": "Roburbia AFK Fishing Macro"},
         }
         ok, err = self._post_discord(url, {"embeds": [embed]})
         if ok:

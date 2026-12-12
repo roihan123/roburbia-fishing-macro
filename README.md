@@ -1,15 +1,15 @@
-# Roblox AFK Fishing Macro
+# Roburbia AFK Fishing Macro
 
-External screen-reading AFK fishing macro for Windows built with Python + OpenCV + native Win32 APIs.  
-No memory reading, no DLL injection — it simply reads the on-screen HUD regions you select and sends standard keyboard/mouse inputs.
+External screen-reading AFK fishing macro for **Roburbia** (Roblox) to automate AFK money grinding via fishing.  
+Built with Python + OpenCV + native Win32 APIs — no memory reading, no DLL injection. It simply reads the on-screen HUD regions you select and sends standard keyboard/mouse inputs.
 
 ## Features
-- **Full Auto Fishing Loop**: Automatically casts at max orange power, waits for `HOOK!`, hooks on bite, reels the fish, logs the catch, and repeats.
+- **Full AFK Money Grind Loop**: Automatically casts at max orange power, waits for `HOOK!`, hooks on bite, reels the fish, logs the catch, waits out the `Landed it!` cooldown, and repeats.
 - **4-State Button Detection**: Distinguishes `CAST`, `REEL IN`, `HOOK!`, `REEL`, and `...` (`Landed it!`) regardless of tight or loose box calibration.
 - **Max-Power Cast Bar Tracking (`F5`)**: Reads the green → yellow → orange power bar in real time and releases right at peak power (with automatic `Space → Mouse` fallback).
 - **100 Hz Fast-Fish Reeling (`F6`)**: Uses 1ms Windows timer precision, blur-resistant fish tracking, both lime-green & amber-orange catch bar detection, and a predictive PD controller to prevent overshoot and bottom-bounce.
-- **Phone Monitoring via Discord Webhook**: Sends cropped catch card photos + hourly recap embeds (with catch rate `/hr`, rarity breakdown, and an 8-fish collage) + optional disconnect alerts.
-- **Storage-Safe for Multi-Day AFK**: Local photo saving is **OFF by default** (hourly Discord collages are built in RAM using ~360 KB) so running AFK for days will never fill your drive. If enabled, it automatically prunes old photos to keep only the latest 100.
+- **Phone Monitoring via Discord Webhook**: Sends cropped catch card photos (fish, rarity, size, shift pay coins) + hourly recap embeds (with catch rate `/hr`, rarity breakdown, and an 8-fish collage) + optional disconnect alerts.
+- **Storage-Safe for Multi-Day AFK**: Local photo saving is **OFF by default** (hourly Discord collages are built in RAM using ~360 KB) so grinding AFK for days will never fill your drive. If enabled, it automatically prunes old photos to keep only the latest 100.
 - **Minimalist Borderless UI**: Dark & Light themes, selectable single accent color, live vision previews, and automatic **Roblox focus guard** (immediately releases Space/Mouse if you Alt-Tab).
 
 ---
@@ -17,17 +17,17 @@ No memory reading, no DLL injection — it simply reads the on-screen HUD region
 ## Download & Install
 
 ### Option 1: Standalone `.exe` (Easiest — No Python Needed)
-1. Go to [**Releases**](https://github.com/roihan123/roblox-fishing-macro/releases/latest).
-2. Download **`RobloxFishingMacro.exe`**.
-3. Put it in its own folder (e.g., `Desktop\FishingMacro\`) and double-click to run.  
+1. Go to [**Releases**](https://github.com/roihan123/roburbia-fishing-macro/releases/latest).
+2. Download **`RoburbiaFishingMacro.exe`**.
+3. Put it in its own folder (e.g., `Desktop\RoburbiaMacro\`) and double-click to run.  
    *(Your `config.json` and `logs/` folder will be created automatically right next to the `.exe`.)*
 
 > **Note about Windows SmartScreen:** Because the `.exe` is unsigned and built with PyInstaller, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**, or inspect the source code and run Option 2 directly with Python.
 
 ### Option 2: Run from Python Source (Windows 10/11, Python 3.10+)
 ```powershell
-git clone https://github.com/roihan123/roblox-fishing-macro.git
-cd roblox-fishing-macro
+git clone https://github.com/roihan123/roburbia-fishing-macro.git
+cd roburbia-fishing-macro
 pip install -r requirements.txt
 python app.py
 ```
@@ -38,6 +38,7 @@ Or double-click `run_macro.bat`.
 ## How to Use (2-Minute Setup)
 
 ### Step 1 — Calibrate Your Screen Regions (Once)
+Start a fishing shift on the pier in **Roburbia** with your rod equipped.  
 Every calibration hotkey **freezes your screen** immediately so you can draw a box calmly even for fast-disappearing UI popups. All coordinates save automatically to `config.json`.
 
 | Hotkey | Region | What to Box | Required? |
@@ -55,8 +56,8 @@ Every calibration hotkey **freezes your screen** immediately so you can draw a b
 3. Paste the URL into **LOGS & DISCORD → Webhook** inside the macro and click **Test Webhook**.
 4. You'll receive catch card photos + hourly recap collages directly on your phone anywhere (Wi-Fi or 4G/5G).
 
-### Step 3 — Start AFK Fishing
-1. Stand at the pier with your fishing rod equipped (`LIVE VISION` button preview should show **`CAST`**).
+### Step 3 — Start AFK Grinding
+1. Stand at the pier in **Roburbia** (`LIVE VISION` button preview should show **`CAST`**).
 2. Click inside the **Roblox** window to focus it.
 3. Press **`F8`** to Start / Pause (**`F9`** = Emergency Stop).
 
@@ -74,9 +75,9 @@ Every calibration hotkey **freezes your screen** immediately so you can draw a b
 ## Build the `.exe` Yourself
 ```powershell
 pip install -r requirements.txt pyinstaller
-python -m PyInstaller --noconfirm --onefile --windowed --name RobloxFishingMacro app.py
+python -m PyInstaller --noconfirm --onefile --windowed --name RoburbiaFishingMacro --hidden-import PIL._tkinter_finder app.py
 ```
-The compiled executable will be in `dist\RobloxFishingMacro.exe`.
+The compiled executable will be in `dist\RoburbiaFishingMacro.exe`.
 
 ---
 
