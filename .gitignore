@@ -1,0 +1,14 @@
+# User configuration (contains private Discord Webhook URL & screen regions)
+config.json
+
+# Local runtime logs and saved catch photos
+logs/
+
+# Python & PyInstaller build artifacts
+__pycache__/
+*.py[cod]
+*.spec
+build/
+dist/
+.venv/
+venv/
