@@ -35,6 +35,8 @@ def get_app_dir() -> Path:
 
 DEFAULT_LOGS_DIR = get_app_dir() / "logs"
 
+DISCORD_AVATAR_URL = "https://raw.githubusercontent.com/roihan123/roburbia-fishing-macro/main/assets/logo.png"
+
 CSV_HEADERS = [
     "timestamp",
     "event",
@@ -375,7 +377,7 @@ class TelemetryManager:
             "description": "Catch card photos and hourly money/catch recaps will appear right here.",
             "color": accent,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "footer": {"text": "Roburbia Fishing Macro by roihan123"},
+            "footer": {"text": "Roburbia Fishing Macro by roihan123", "icon_url": DISCORD_AVATAR_URL},
         }
         ok, err = self._post_discord(url, {"embeds": [embed]})
         if ok:
@@ -571,7 +573,10 @@ class TelemetryManager:
                 {"name": "Reel Time", "value": f"{reel_sec:.1f}s", "inline": True},
             ],
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "footer": {"text": f"by roihan123 • Casts {casts} • Hooks {hooks} • Uptime {_format_uptime(item['uptime_sec'])}"},
+            "footer": {
+                "text": f"by roihan123 • Casts {casts} • Hooks {hooks} • Uptime {_format_uptime(item['uptime_sec'])}",
+                "icon_url": DISCORD_AVATAR_URL,
+            },
         }
         files = None
         if jpeg_bytes is not None:
@@ -667,7 +672,8 @@ class TelemetryManager:
             "fields": fields,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "footer": {
-                "text": f"by roihan123 • Casts {session_casts} • Hooks {session_hooks} • Uptime {_format_uptime(uptime_sec)}"
+                "text": f"by roihan123 • Casts {session_casts} • Hooks {session_hooks} • Uptime {_format_uptime(uptime_sec)}",
+                "icon_url": DISCORD_AVATAR_URL,
             },
         }
 
@@ -720,7 +726,8 @@ class TelemetryManager:
             "color": 0xEF4444,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "footer": {
-                "text": f"by roihan123 • Session catches: {item['session_catches']} • Uptime {_format_uptime(item['uptime_sec'])}"
+                "text": f"by roihan123 • Session catches: {item['session_catches']} • Uptime {_format_uptime(item['uptime_sec'])}",
+                "icon_url": DISCORD_AVATAR_URL,
             },
         }
         files = None
@@ -744,17 +751,22 @@ class TelemetryManager:
         files: Optional[dict[str, Any]] = None,
     ) -> Tuple[bool, str]:
         """POST JSON or multipart payload to Discord Webhook with HTTP 429 retry handling."""
+        body = {
+            "username": "Roburbia Macro",
+            "avatar_url": DISCORD_AVATAR_URL,
+            **payload,
+        }
         for attempt in range(3):
             try:
                 if files is not None:
                     resp = self._http_post(
                         url,
-                        data={"payload_json": json.dumps(payload)},
+                        data={"payload_json": json.dumps(body)},
                         files=files,
                         timeout=12,
                     )
                 else:
-                    resp = self._http_post(url, json=payload, timeout=12)
+                    resp = self._http_post(url, json=body, timeout=12)
 
                 status = int(getattr(resp, "status_code", 0))
                 if 200 <= status < 300:

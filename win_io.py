@@ -24,18 +24,49 @@ _dpi_initialized = False
 
 
 def init_dpi_awareness() -> None:
+    """Use System DPI Awareness (1) instead of Per-Monitor (2).
+
+    Tkinter does not handle WM_DPICHANGED natively, so Per-Monitor DPI causes
+    shrunken text and stretched layouts when dragging the window across monitors
+    with different Windows scaling (e.g. 100% <-> 125%/150%). System DPI Awareness
+    lets Windows DWM smoothly scale the entire window proportionally on every monitor
+    while keeping virtual desktop screen-capture coordinates unified.
+    """
     global _dpi_initialized
     if _dpi_initialized:
         return
     _dpi_initialized = True
     try:
-        # PROCESS_PER_MONITOR_DPI_AWARE = 2
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        # PROCESS_SYSTEM_DPI_AWARE = 1
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         try:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
+def set_app_user_model_id(app_id: str = "roihan123.roburbia.fishingmacro") -> None:
+    """Bind a dedicated Windows Taskbar AppUserModelID so the custom 123 icon
+    shows on the taskbar instead of the default Python/Tk feather."""
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except Exception:
+        pass
+
+
+def set_window_dark_titlebar(tk_hwnd: int, dark: bool) -> None:
+    """Match the native Windows 10/11 title bar to Dark or Light mode."""
+    try:
+        hwnd = ctypes.windll.user32.GetParent(tk_hwnd) or tk_hwnd
+        val = ctypes.c_int(1 if dark else 0)
+        dwmapi = ctypes.windll.dwmapi
+        # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Win11 / Win10 2004+), fallback 19
+        res = dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+        if res != 0:
+            dwmapi.DwmSetWindowAttribute(hwnd, 19, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------

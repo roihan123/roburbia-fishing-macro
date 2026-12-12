@@ -19,6 +19,8 @@ Global Hotkeys (work while Roblox is focused):
 from __future__ import annotations
 
 import os
+from pathlib import Path
+import sys
 import threading
 import tkinter as tk
 from typing import Callable, Optional
@@ -36,7 +38,34 @@ from win_io import (
     VK_F8,
     VK_F9,
     init_dpi_awareness,
+    set_app_user_model_id,
+    set_window_dark_titlebar,
 )
+
+
+def _get_resource_path(rel_path: str) -> Path:
+    """Resolve bundled asset paths cleanly in both Python source and PyInstaller .exe."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    p = base / rel_path
+    if p.exists():
+        return p
+    return Path(__file__).resolve().parent / rel_path
+
+
+def _make_tinted_logo(path: Path, size: int, hex_color: str) -> Optional[ImageTk.PhotoImage]:
+    """Tint the transparent 123 logo to match the current Dark/Light text color."""
+    if not path.exists():
+        return None
+    try:
+        im = Image.open(path).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        h = hex_color.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        alpha = im.getchannel("A")
+        tinted = Image.new("RGBA", (size, size), (r, g, b, 255))
+        tinted.putalpha(alpha)
+        return ImageTk.PhotoImage(tinted)
+    except Exception:
+        return None
 
 THEMES = {
     "dark": {
@@ -146,6 +175,7 @@ class FlatSlider(tk.Canvas):
 class FishingMacroApp:
     def __init__(self) -> None:
         init_dpi_awareness()
+        set_app_user_model_id("roihan123.roburbia.fishingmacro")
 
         self.config = MacroConfig.load()
         self.engine = FishingMacroEngine(self.config)
@@ -160,9 +190,13 @@ class FishingMacroApp:
 
         self._overlay_open = False
         self._save_timer_id: Optional[str] = None
+        self._icon_photo: Optional[ImageTk.PhotoImage] = None
+        self._header_logo_photo: Optional[ImageTk.PhotoImage] = None
         self._btn_photo: Optional[ImageTk.PhotoImage] = None
         self._bar_photo: Optional[ImageTk.PhotoImage] = None
         self._cast_photo: Optional[ImageTk.PhotoImage] = None
+
+        self._apply_window_icon()
 
         # Themeable widget registries
         self._bg_frames: list[tk.Widget] = []
@@ -201,6 +235,22 @@ class FishingMacroApp:
     # Helpers to create borderless tonal widgets
     # ------------------------------------------------------------------
 
+    def _apply_window_icon(self) -> None:
+        ico_path = _get_resource_path("assets/logo.ico")
+        png_path = _get_resource_path("assets/logo.png")
+        try:
+            if ico_path.exists():
+                self.root.iconbitmap(default=str(ico_path))
+        except Exception:
+            pass
+        try:
+            if png_path.exists():
+                im = Image.open(png_path).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+                self._icon_photo = ImageTk.PhotoImage(im)
+                self.root.iconphoto(True, self._icon_photo)
+        except Exception:
+            pass
+
     def _card(self, parent: tk.Misc, pady=(0, 8)) -> tk.Frame:
         f = tk.Frame(parent, bd=0, highlightthickness=0)
         f.pack(fill="x", pady=pady)
@@ -238,6 +288,10 @@ class FishingMacroApp:
         title_wrap = tk.Frame(top_bar, bd=0, highlightthickness=0)
         title_wrap.pack(side="left")
         self._bg_frames.append(title_wrap)
+
+        self.lbl_logo = tk.Label(title_wrap, bd=0, highlightthickness=0)
+        self.lbl_logo.pack(side="left", padx=(0, 6))
+        self._bg_frames.append(self.lbl_logo)
 
         lbl_title = tk.Label(title_wrap, text="ROBURBIA MACRO", font=("Segoe UI", 9, "bold"), bd=0)
         lbl_title.pack(side="left")
@@ -710,6 +764,17 @@ class FishingMacroApp:
 
         self._style_cast_mode_buttons()
         self._refresh_region_labels()
+
+        # Tint header 123 logo cleanly to white (dark mode) or black (light mode)
+        logo_p = _get_resource_path("assets/logo_transparent.png")
+        tinted = _make_tinted_logo(logo_p, 20, t["text"])
+        if tinted is not None:
+            self._header_logo_photo = tinted
+            self.lbl_logo.configure(image=self._header_logo_photo, bg=t["bg"])
+
+        # Match native Windows title bar to Dark/Light theme
+        self.root.update_idletasks()
+        set_window_dark_titlebar(self.root.winfo_id(), self._theme_name == "dark")
 
     def _style_cast_mode_buttons(self) -> None:
         t = THEMES[self._theme_name]
