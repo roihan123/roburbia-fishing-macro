@@ -375,7 +375,7 @@ class TelemetryManager:
             "description": "Catch card photos and hourly money/catch recaps will appear right here.",
             "color": accent,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "footer": {"text": "Roburbia AFK Fishing Macro"},
+            "footer": {"text": "Roburbia Fishing Macro by roihan123"},
         }
         ok, err = self._post_discord(url, {"embeds": [embed]})
         if ok:
@@ -571,7 +571,7 @@ class TelemetryManager:
                 {"name": "Reel Time", "value": f"{reel_sec:.1f}s", "inline": True},
             ],
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "footer": {"text": f"Casts {casts} • Hooks {hooks} • Uptime {_format_uptime(item['uptime_sec'])}"},
+            "footer": {"text": f"by roihan123 • Casts {casts} • Hooks {hooks} • Uptime {_format_uptime(item['uptime_sec'])}"},
         }
         files = None
         if jpeg_bytes is not None:
@@ -667,7 +667,7 @@ class TelemetryManager:
             "fields": fields,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "footer": {
-                "text": f"Casts {session_casts} • Hooks {session_hooks} • Uptime {_format_uptime(uptime_sec)}"
+                "text": f"by roihan123 • Casts {session_casts} • Hooks {session_hooks} • Uptime {_format_uptime(uptime_sec)}"
             },
         }
 
@@ -720,7 +720,7 @@ class TelemetryManager:
             "color": 0xEF4444,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "footer": {
-                "text": f"Session catches: {item['session_catches']} • Uptime {_format_uptime(item['uptime_sec'])}"
+                "text": f"by roihan123 • Session catches: {item['session_catches']} • Uptime {_format_uptime(item['uptime_sec'])}"
             },
         }
         files = None

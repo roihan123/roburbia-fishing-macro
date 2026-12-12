@@ -151,7 +151,7 @@ class FishingMacroApp:
         self.engine = FishingMacroEngine(self.config)
 
         self.root = tk.Tk()
-        self.root.title("Roburbia AFK Fishing Macro")
+        self.root.title("Roburbia Fishing Macro — by roihan123")
         self.root.resizable(False, False)
         self.root.attributes("-topmost", True)
 
@@ -235,9 +235,17 @@ class FishingMacroApp:
         top_bar.pack(fill="x", pady=(0, 8))
         self._bg_frames.append(top_bar)
 
-        lbl_title = tk.Label(top_bar, text="ROBURBIA FISHING MACRO", font=("Segoe UI", 9, "bold"), bd=0)
+        title_wrap = tk.Frame(top_bar, bd=0, highlightthickness=0)
+        title_wrap.pack(side="left")
+        self._bg_frames.append(title_wrap)
+
+        lbl_title = tk.Label(title_wrap, text="ROBURBIA MACRO", font=("Segoe UI", 9, "bold"), bd=0)
         lbl_title.pack(side="left")
-        self._muted_labels.append((lbl_title, "bg"))
+        self._text_labels.append((lbl_title, "bg"))
+
+        lbl_by = tk.Label(title_wrap, text=" by roihan123", font=("Segoe UI", 8), bd=0)
+        lbl_by.pack(side="left", pady=(1, 0))
+        self._muted_labels.append((lbl_by, "bg"))
 
         # Theme toggle button (Dark / Light)
         self.btn_theme = self._tonal_btn(top_bar, "Light", self._toggle_theme, padx=8, pady=2)

@@ -1,4 +1,5 @@
-# Roburbia AFK Fishing Macro
+# Roburbia Fishing Macro
+**by [roihan123](https://github.com/roihan123)**
 
 External screen-reading AFK fishing macro for **Roburbia** (Roblox) to automate AFK money grinding via fishing.  
 Built with Python + OpenCV + native Win32 APIs — no memory reading, no DLL injection. It simply reads the on-screen HUD regions you select and sends standard keyboard/mouse inputs.
@@ -78,6 +79,11 @@ pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --onefile --windowed --name RoburbiaFishingMacro --hidden-import PIL._tkinter_finder app.py
 ```
 The compiled executable will be in `dist\RoburbiaFishingMacro.exe`.
+
+---
+
+## Credits
+Created by **[roihan123](https://github.com/roihan123)** — feel free to star the repo if it helped your Roburbia grind!
 
 ---
 
