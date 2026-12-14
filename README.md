@@ -7,6 +7,8 @@
 
 <br clear="left"/>
 
+[![Downloads](https://img.shields.io/github/downloads/roihan123/roburbia-fishing-macro/total)](https://github.com/roihan123/roburbia-fishing-macro/releases)
+
 External screen-reading AFK fishing macro for **Roburbia** (Roblox) to automate AFK money grinding via fishing.  
 Built with Python + OpenCV + native Win32 APIs — no memory reading, no DLL injection. It simply reads the on-screen HUD regions you select and sends standard keyboard/mouse inputs.
 
