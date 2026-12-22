@@ -144,6 +144,28 @@ class VisionEngineTest {
         assertNotNull(r.barCenter)
         assertNotNull(r.barHeight)
         assertTrue("Expected full amber bar height >0.25, got ${r.barHeight}", r.barHeight!! in 0.25f..0.42f)
+
+        // 3. Whole FISH ON! wooden panel including blue sky & tan title header above water track
+        val pw = 260
+        val ph = 660
+        val panel = IntArray(pw * ph) { rgb(95, 165, 225) } // blue sky background
+        // Tan wooden panel frame x=20..240, y=90..640
+        fillRect(panel, pw, ph, 20, 90, 220, 550, rgb(225, 195, 145))
+        // Dark inner bezel around water track x=76..184, y=180..620
+        fillRect(panel, pw, ph, 76, 174, 108, 452, rgb(32, 28, 24))
+        // Cyan water column x=80..180, y=180..620 (440px tall)
+        fillRect(panel, pw, ph, 80, 180, 100, 440, rgb(65, 180, 230))
+        // Fish silhouette at y=360
+        fillRect(panel, pw, ph, 105, 355, 50, 22, rgb(18, 22, 28))
+        // Amber catch bar at bottom y=470..615
+        fillRect(panel, pw, ph, 84, 470, 92, 16, rgb(225, 168, 72))
+        fillRect(panel, pw, ph, 84, 600, 92, 16, rgb(225, 168, 72))
+
+        val pr = VisionEngine.analyzeFishingBar(panel, pw, ph, VisionEngine.BarTrackerState())
+        assertTrue("Whole panel should detect water bar", pr.panelActive)
+        assertTrue("Whole panel should detect fish", pr.fishDetected)
+        assertTrue("Whole panel barHeight should NOT swallow header, got ${pr.barHeight}", pr.barHeight!! in 0.25f..0.42f)
+        assertTrue("Whole panel barCenter should be near bottom (>0.75), got ${pr.barCenter}", pr.barCenter!! > 0.75f)
     }
 
     @Test

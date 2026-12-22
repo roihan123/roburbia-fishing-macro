@@ -332,6 +332,7 @@ class FishingMacroEngine(
         var lastFrameNs = System.nanoTime()
         var hookStreak = 0
         var castInWaitStreak = 0
+        var lastReelFrameSeq = -1L
         var missingWaterFrames = 0
         var missingActiveFrames = 0
         var retryHookSent = false
@@ -443,6 +444,7 @@ class FishingMacroEngine(
                             controller.reset()
                             missingWaterFrames = 0
                             missingActiveFrames = 0
+                            lastReelFrameSeq = -1L
                             lastFrameNs = System.nanoTime()
                             phase = "REELING"
                             phaseStartNs = lastFrameNs
@@ -519,6 +521,7 @@ class FishingMacroEngine(
                             controller.reset()
                             missingWaterFrames = 0
                             missingActiveFrames = 0
+                            lastReelFrameSeq = -1L
                             lastFrameNs = System.nanoTime()
                             phase = "REELING"
                             phaseStartNs = lastFrameNs
@@ -601,6 +604,7 @@ class FishingMacroEngine(
                             controller.reset()
                             missingWaterFrames = 0
                             missingActiveFrames = 0
+                            lastReelFrameSeq = -1L
                             lastFrameNs = System.nanoTime()
                             phase = "REELING"
                             phaseStartNs = lastFrameNs
@@ -624,7 +628,7 @@ class FishingMacroEngine(
                         } else {
                             castInWaitStreak = 0
                         }
-                        if (elapsed >= 2.5f) {
+                        if (elapsed >= 4.0f) {
                             expectCatchCard = false
                             phase = "POST_CATCH"
                             phaseStartNs = System.nanoTime()
@@ -637,6 +641,14 @@ class FishingMacroEngine(
 
                     "REELING" -> {
                         val t0 = System.nanoTime()
+                        val curSeq = grabber.frameSequence
+                        if (curSeq > 0L && curSeq == lastReelFrameSeq) {
+                            // Wait briefly for a genuinely new MediaProjection frame so PD velocity dt is accurate
+                            Thread.sleep(5L)
+                            continue
+                        }
+                        lastReelFrameSeq = curSeq
+
                         val dt = max(0.004f, (t0 - lastFrameNs) / 1e9f)
                         lastFrameNs = t0
 
@@ -649,18 +661,20 @@ class FishingMacroEngine(
                             missingWaterFrames++
                             missingActiveFrames++
                             touch.release()
-                        } else if (!barR.panelActive) {
-                            missingWaterFrames = 0
-                            missingActiveFrames++
-                            touch.release()
+                            setStatus("REELING", "NO-WATER ($missingWaterFrames)", btn = "REEL")
                         } else {
                             missingWaterFrames = 0
-                            missingActiveFrames = 0
+                            if (!barR.panelActive) {
+                                missingActiveFrames++
+                            } else {
+                                missingActiveFrames = 0
+                            }
                             hudMissingSinceNs = null
                             disconnectAlertSent = false
 
+                            // Let ReelController gracefully bridge 1-2 frame cap flickers without dropping touch
                             val shouldHold = controller.update(barR.barCenter, barR.fishY, dt)
-                            if (shouldHold) {
+                            if (shouldHold && missingActiveFrames < 4) {
                                 touch.pressAt(btnRect.centerX, btnRect.centerY)
                             } else {
                                 touch.release()
@@ -668,10 +682,10 @@ class FishingMacroEngine(
 
                             val instFps = 1f / dt
                             fps = if (fps > 0f) 0.85f * fps + 0.15f * instFps else instFps
-                            val act = if (shouldHold) "HOLD ▲" else "DROP ▼"
-                            val fStr = barR.fishY?.let { "%.2f".format(it) } ?: "--"
-                            val bStr = barR.barCenter?.let { "%.2f".format(it) } ?: "--"
-                            setStatus("REELING", "$act | fish $fStr bar $bStr", btn = "REEL")
+                            val act = if (shouldHold) "▲" else "▼"
+                            val fStr = barR.fishY?.let { "${(it * 100).toInt()}" } ?: "--"
+                            val bStr = barR.barCenter?.let { "${(it * 100).toInt()}" } ?: "--"
+                            setStatus("REELING", "$act f$fStr b$bStr", btn = "REEL")
                         }
 
                         if (missingWaterFrames >= 10 || missingActiveFrames >= 24) {
@@ -690,8 +704,7 @@ class FishingMacroEngine(
                             continue
                         }
 
-                        // Target ~60 Hz during active reeling
-                        val targetPeriodMs = 16L
+                        val targetPeriodMs = 12L
                         val spentMs = (System.nanoTime() - t0) / 1_000_000L
                         if (spentMs < targetPeriodMs) Thread.sleep(targetPeriodMs - spentMs)
                     }

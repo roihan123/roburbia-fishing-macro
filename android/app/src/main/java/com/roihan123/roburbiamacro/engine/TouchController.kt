@@ -24,6 +24,7 @@ interface TouchController {
 interface FrameGrabber {
     val screenWidth: Int
     val screenHeight: Int
+    val frameSequence: Long get() = 0L
 
     /**
      * Grabs the requested screen rectangle as tightly packed ARGB pixels.

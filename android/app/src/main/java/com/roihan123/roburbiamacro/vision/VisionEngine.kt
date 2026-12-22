@@ -514,8 +514,8 @@ object VisionEngine {
                 val vv = vArr[i].toInt() and 0xFF
 
                 val isWater = hv in 84..116 && ((sv >= 72 && vv >= 130) || (sv >= 48 && vv >= 200))
-                val isLime = hv in 42..75 && sv >= 80 && vv >= 165
-                val isAmber = sv >= 120 && vv >= 175 && (hv in 10..32 || hv >= 148)
+                val isLime = hv in 38..78 && sv >= 70 && vv >= 155
+                val isAmber = sv >= 105 && vv >= 165 && (hv in 10..32 || hv >= 148)
 
                 waterMask[i] = isWater
                 limeMask[i] = isLime
@@ -524,15 +524,15 @@ object VisionEngine {
             }
         }
 
-        // Find widest contiguous water column run
-        val minWaterCols = max(10, (fw * 0.16f).toInt())
+        // Find widest contiguous water column run (tolerant of wide whole-panel calibration boxes)
+        val minWaterCols = max(10, (fw * 0.14f).toInt())
         var waterColTotal = 0
         var bestX1 = -1
         var bestX2 = -1
         var curX1 = -1
         var curX2 = -1
         for (x in 0 until fw) {
-            if (colWaterCounts[x].toFloat() / fh >= 0.30f) {
+            if (colWaterCounts[x].toFloat() / fh >= 0.26f) {
                 waterColTotal++
                 if (curX1 == -1) {
                     curX1 = x
@@ -561,70 +561,57 @@ object VisionEngine {
         val innerW = x2 - x1
         if (innerW < 12) return BarReading(false, 0f, false, false)
 
-        // Find vertical rows with water | lime coverage >= 30%
-        var trackRowCount = 0
-        var y1 = -1
-        var y2 = -1
+        // Find the LONGEST CONTIGUOUS vertical run of (water | lime | amber), broken by >=3 dark
+        // bezel rows or >10 non-track rows. This cleanly rejects blue sky + wooden "FISH ON!"
+        // title plaques when the user drags a box around the entire FISH ON! panel!
+        var bestY1 = -1
+        var bestY2 = -1
+        var curY1 = -1
+        var curY2 = -1
+        var gap = 0
+        var darkRun = 0
+
         for (y in 0 until fh) {
             val rowOff = y * fw
-            var hits = 0
+            var trackHits = 0
+            var darkHits = 0
             for (x in x1 until x2) {
                 val i = rowOff + x
-                if (waterMask[i] || limeMask[i]) hits++
+                if (waterMask[i] || limeMask[i] || amberMask[i]) trackHits++
+                if ((vArr[i].toInt() and 0xFF) < 115) darkHits++
             }
-            if (hits.toFloat() / innerW >= 0.30f) {
-                trackRowCount++
-                if (y1 == -1) y1 = y
-                y2 = y + 1
-            }
-        }
-        if (trackRowCount < max(30, (fh * 0.30f).toInt()) || y1 == -1) {
-            return BarReading(false, 0f, false, false)
-        }
-
-        // Extend y1 up / y2 down across any flush amber catch bar cap (skip 1-2px inner outline, stop at >=3 dark bezel rows)
-        val maxExt = max(18, ((y2 - y1) * 0.08f).toInt())
-
-        fun scanAmberExt(startRow: Int, endExclusive: Int, step: Int): Int {
-            var best = startRow
-            var gap = 0
-            var darkRun = 0
-            var ambHits = 0
-            var r = startRow
-            while ((step > 0 && r < endExclusive) || (step < 0 && r > endExclusive)) {
-                val rowOff = r * fw
-                var ambC = 0
-                var darkC = 0
-                for (x in x1 until x2) {
-                    val i = rowOff + x
-                    if (amberMask[i]) ambC++
-                    if ((vArr[i].toInt() and 0xFF) < 115) darkC++
+            if (trackHits.toFloat() / innerW >= 0.30f) {
+                if (curY1 == -1) curY1 = y
+                curY2 = y
+                gap = 0
+                darkRun = 0
+            } else if (curY1 != -1) {
+                gap++
+                if (darkHits.toFloat() / innerW >= 0.45f) {
+                    darkRun++
+                } else {
+                    darkRun = 0
                 }
-                if (ambC.toFloat() / innerW >= 0.40f) {
-                    best = r + if (step > 0) 1 else 0
+                if (darkRun >= 3 || gap > 10) {
+                    if (bestY1 == -1 || (curY2 - curY1) > (bestY2 - bestY1)) {
+                        bestY1 = curY1
+                        bestY2 = curY2
+                    }
+                    curY1 = -1
+                    curY2 = -1
                     gap = 0
                     darkRun = 0
-                    ambHits++
-                } else {
-                    gap++
-                    if (darkC.toFloat() / innerW >= 0.45f) {
-                        darkRun++
-                        if (darkRun >= 3) break
-                    } else {
-                        darkRun = 0
-                    }
-                    if (gap > 5) break
                 }
-                r += step
             }
-            return if (ambHits >= 3) best else startRow
         }
-
-        y2 = scanAmberExt(y2, min(fh, y2 + maxExt), 1)
-        if (y1 > 0) {
-            y1 = scanAmberExt(y1 - 1, max(-1, y1 - 1 - maxExt), -1)
+        if (curY1 != -1 && (bestY1 == -1 || (curY2 - curY1) > (bestY2 - bestY1))) {
+            bestY1 = curY1
+            bestY2 = curY2
         }
+        if (bestY1 == -1) return BarReading(false, 0f, false, false)
 
+        val y1 = bestY1
+        val y2 = bestY2 + 1
         val innerH = y2 - y1
         if (innerH < max(36, (innerW * 1.8f).toInt())) {
             return BarReading(false, 0f, false, false)
@@ -725,11 +712,7 @@ object VisionEngine {
             val rowOff = (y1 + ry) * fw
             var lc = 0
             for (x in x1 until x2) {
-                val idx = rowOff + x
-                val hv = hArr[idx].toInt() and 0xFF
-                val sv = sArr[idx].toInt() and 0xFF
-                val vv = vArr[idx].toInt() and 0xFF
-                if (hv in 42..75 && sv >= 80 && vv >= 168) lc++
+                if (limeMask[rowOff + x]) lc++
             }
             if (lc >= minCapWidth) rawCapRows.add(ry)
         }
@@ -766,12 +749,12 @@ object VisionEngine {
             val rawTop = finalCaps.first().toFloat()
             val rawBottom = finalCaps.last().toFloat()
             val span = rawBottom - rawTop
-            val estH = tracker?.estBarHeightPx
+            val estH = tracker?.estBarHeightPx ?: (innerH * 0.28f)
 
-            if (estH != null && span < estH * 0.55f) {
+            if (span < estH * 0.55f) {
                 val midCap = 0.5f * (rawTop + rawBottom)
-                val prevTop = tracker.prevBarTopPx
-                val prevBot = tracker.prevBarBottomPx
+                val prevTop = tracker?.prevBarTopPx
+                val prevBot = tracker?.prevBarBottomPx
                 if (prevTop != null && prevBot != null) {
                     if (abs(rawTop - prevTop) <= abs(rawBottom - prevBot)) {
                         barTopRel = rawTop
@@ -780,9 +763,17 @@ object VisionEngine {
                         barBottomRel = rawBottom
                         barTopRel = max(0f, rawBottom - estH)
                     }
+                } else if (rawTop > innerH * 0.84f) {
+                    // Only the bottom cap near the floor is visible -> bar extends upward
+                    barBottomRel = rawBottom
+                    barTopRel = max(0f, rawBottom - estH)
+                } else if (rawBottom < innerH * 0.16f) {
+                    // Only the top cap near the ceiling is visible -> bar extends downward
+                    barTopRel = rawTop
+                    barBottomRel = min((innerH - 1).toFloat(), rawTop + estH)
                 } else {
-                    barTopRel = max(0f, midCap - estH * 0.5f)
-                    barBottomRel = min((innerH - 1).toFloat(), midCap + estH * 0.5f)
+                    barTopRel = rawTop
+                    barBottomRel = min((innerH - 1).toFloat(), rawTop + estH)
                 }
             } else if (span >= max(16f, innerH * 0.10f) && span <= innerH * 0.72f) {
                 barTopRel = rawTop

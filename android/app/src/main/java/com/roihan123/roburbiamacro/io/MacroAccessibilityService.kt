@@ -13,17 +13,17 @@ import com.roihan123.roburbiamacro.engine.TouchController
  * No-root, zero-setup touch controller & Roblox foreground detector using Android's
  * AccessibilityService API (API 26+ chained StrokeDescription with willContinue=true).
  *
- * How press-and-hold stays seamless without dropping:
- *  - pressAt(x, y) dispatches a 45ms stroke with willContinue=true.
- *  - On completion, if wantHold is still true, continueStroke(..., willContinue=true) keeps
- *    the finger continuously down with zero lift gap.
- *  - When release() is called, the in-flight chunk finishes and lifts via willContinue=false.
+ * Race-free gesture state machine:
+ *  - Both tapAt() and pressAt()/release() share the same `gestureInFlight` guard so an
+ *    in-flight HOOK! tap never collides with the first REELING hold stroke.
+ *  - When liftCallback completes (or a gesture is cancelled) and `wantHold` already flipped
+ *    back to true during rapid reeling, startHoldStroke() restarts immediately on the next tick.
  */
 class MacroAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val ROBLOX_PACKAGE = "com.roblox.client"
-        private const val CHUNK_MS = 45L
+        private const val CHUNK_MS = 55L
 
         @Volatile
         var instance: MacroAccessibilityService? = null
@@ -34,9 +34,7 @@ class MacroAccessibilityService : AccessibilityService() {
 
         fun isRobloxForeground(): Boolean {
             val svc = instance ?: return false
-            // Fast path from last window state event
             if (currentForegroundPkg == ROBLOX_PACKAGE) return true
-            // Fallback: inspect active window root package directly
             val rootPkg = runCatching { svc.rootInActiveWindow?.packageName?.toString() }.getOrNull()
             if (rootPkg == ROBLOX_PACKAGE) {
                 currentForegroundPkg = ROBLOX_PACKAGE
@@ -45,9 +43,6 @@ class MacroAccessibilityService : AccessibilityService() {
             return false
         }
 
-        /**
-         * Stable TouchController wrapper that delegates dynamically to the live service instance.
-         */
         val touchController: TouchController = object : TouchController {
             override val modeName: String get() = "Accessibility"
             override val isReady: Boolean get() = instance != null
@@ -74,16 +69,14 @@ class MacroAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val gestureLock = Any()
 
-    @Volatile
-    private var wantHold = false
-    @Volatile
-    private var strokeInFlight = false
+    @Volatile private var wantHold = false
+    @Volatile private var gestureInFlight = false
     private var holdX = 0f
     private var holdY = 0f
     private var activeStroke: GestureDescription.StrokeDescription? = null
 
     val isCurrentlyHolding: Boolean
-        get() = wantHold || strokeInFlight
+        get() = wantHold || activeStroke != null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -95,7 +88,6 @@ class MacroAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString() ?: return
-            // Ignore our own overlay window & transient system UI sheets
             if (pkg == packageName || pkg == "com.android.systemui") return
             currentForegroundPkg = pkg
         }
@@ -121,8 +113,8 @@ class MacroAccessibilityService : AccessibilityService() {
             holdX = x
             holdY = y
             wantHold = true
-            if (!strokeInFlight) {
-                strokeInFlight = true
+            if (!gestureInFlight) {
+                gestureInFlight = true
                 true
             } else {
                 false
@@ -146,14 +138,43 @@ class MacroAccessibilityService : AccessibilityService() {
     }
 
     private fun tapAtInternal(x: Float, y: Float, holdMs: Long) {
-        synchronized(gestureLock) {
+        val canTapNow = synchronized(gestureLock) {
             wantHold = false
+            if (!gestureInFlight) {
+                gestureInFlight = true
+                true
+            } else {
+                false
+            }
         }
-        val dur = holdMs.coerceIn(30L, 250L)
-        mainHandler.post {
-            val stroke = GestureDescription.StrokeDescription(pointPath(x, y), 0L, dur, false)
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            runCatching { dispatchGesture(gesture, null, null) }
+        val dur = holdMs.coerceIn(35L, 250L)
+        if (canTapNow) {
+            mainHandler.post {
+                val stroke = GestureDescription.StrokeDescription(pointPath(x, y), 0L, dur, false)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                val ok = runCatching {
+                    dispatchGesture(gesture, terminalCallback, mainHandler)
+                }.getOrDefault(false)
+                if (!ok) onGestureEnded()
+            }
+        } else {
+            // Wait briefly for current hold to finish lifting, then fire tap
+            mainHandler.postDelayed({
+                val okToRun = synchronized(gestureLock) {
+                    if (!gestureInFlight) {
+                        gestureInFlight = true
+                        true
+                    } else false
+                }
+                if (okToRun) {
+                    val stroke = GestureDescription.StrokeDescription(pointPath(x, y), 0L, dur, false)
+                    val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                    val ok = runCatching {
+                        dispatchGesture(gesture, terminalCallback, mainHandler)
+                    }.getOrDefault(false)
+                    if (!ok) onGestureEnded()
+                }
+            }, 70L)
         }
     }
 
@@ -163,7 +184,7 @@ class MacroAccessibilityService : AccessibilityService() {
         }
         if (!stillWant) {
             synchronized(gestureLock) {
-                strokeInFlight = false
+                gestureInFlight = false
                 activeStroke = null
             }
             return
@@ -177,10 +198,24 @@ class MacroAccessibilityService : AccessibilityService() {
         }.getOrDefault(false)
 
         if (!dispatched) {
-            synchronized(gestureLock) {
-                strokeInFlight = false
-                activeStroke = null
+            onGestureEnded()
+        }
+    }
+
+    private fun onGestureEnded() {
+        val restartHold = synchronized(gestureLock) {
+            activeStroke = null
+            if (wantHold) {
+                // Keep gestureInFlight=true and immediately re-engage hold (zero dropped transitions!)
+                gestureInFlight = true
+                true
+            } else {
+                gestureInFlight = false
+                false
             }
+        }
+        if (restartHold) {
+            mainHandler.post { startHoldStroke() }
         }
     }
 
@@ -197,7 +232,7 @@ class MacroAccessibilityService : AccessibilityService() {
                 y = holdY
             }
             if (prev == null) {
-                synchronized(gestureLock) { strokeInFlight = false }
+                onGestureEnded()
                 return
             }
 
@@ -206,10 +241,7 @@ class MacroAccessibilityService : AccessibilityService() {
                     prev.continueStroke(pointPath(x, y), 0L, CHUNK_MS, true)
                 }.getOrNull()
                 if (next == null) {
-                    synchronized(gestureLock) {
-                        strokeInFlight = false
-                        activeStroke = null
-                    }
+                    onGestureEnded()
                     return
                 }
                 synchronized(gestureLock) { activeStroke = next }
@@ -220,55 +252,39 @@ class MacroAccessibilityService : AccessibilityService() {
                         mainHandler,
                     )
                 }.getOrDefault(false)
-                if (!ok) {
-                    synchronized(gestureLock) {
-                        strokeInFlight = false
-                        activeStroke = null
-                    }
-                }
+                if (!ok) onGestureEnded()
             } else {
-                // Cleanly lift the finger with a short terminating stroke
                 val endStroke = runCatching {
                     prev.continueStroke(pointPath(x, y), 0L, 10L, false)
                 }.getOrNull()
                 synchronized(gestureLock) { activeStroke = null }
                 if (endStroke != null) {
-                    runCatching {
+                    val ok = runCatching {
                         dispatchGesture(
                             GestureDescription.Builder().addStroke(endStroke).build(),
-                            liftCallback,
+                            terminalCallback,
                             mainHandler,
                         )
-                    }.onFailure {
-                        synchronized(gestureLock) { strokeInFlight = false }
-                    }
+                    }.getOrDefault(false)
+                    if (!ok) onGestureEnded()
                 } else {
-                    synchronized(gestureLock) { strokeInFlight = false }
+                    onGestureEnded()
                 }
             }
         }
 
         override fun onCancelled(gestureDescription: GestureDescription?) {
-            synchronized(gestureLock) {
-                strokeInFlight = false
-                activeStroke = null
-            }
+            onGestureEnded()
         }
     }
 
-    private val liftCallback = object : GestureResultCallback() {
+    private val terminalCallback = object : GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
-            synchronized(gestureLock) {
-                strokeInFlight = false
-                activeStroke = null
-            }
+            onGestureEnded()
         }
 
         override fun onCancelled(gestureDescription: GestureDescription?) {
-            synchronized(gestureLock) {
-                strokeInFlight = false
-                activeStroke = null
-            }
+            onGestureEnded()
         }
     }
 }

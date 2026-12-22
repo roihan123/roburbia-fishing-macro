@@ -298,14 +298,18 @@ class OverlayManager(
 
     fun updateSnapshot(snap: MacroSnapshot) {
         mainHandler.post {
-            val shortState = when (snap.state) {
-                "WAITING_BITE" -> "WAIT"
-                "WAIT_MINIGAME" -> "HOOKED"
-                "POST_CATCH" -> "CAUGHT"
+            val pillLabel = when (snap.state) {
+                "REELING" -> "REEL ${snap.detail}"
+                "CASTING" -> if (snap.detail.contains("%")) {
+                    "CAST ${snap.detail.substringAfter("Power ").substringBefore(" /")}"
+                } else "CAST • ${snap.catches}"
+                "WAITING_BITE" -> "WAIT • ${snap.catches}"
+                "WAIT_MINIGAME" -> "HOOKED • ${snap.catches}"
+                "POST_CATCH" -> "CAUGHT • ${snap.catches}"
                 "WAIT_FOCUS" -> "ROBLOX?"
-                else -> snap.state
+                else -> "${snap.state} • ${snap.catches}"
             }
-            statusText?.text = "$shortState • ${snap.catches}"
+            statusText?.text = pillLabel
             playBtn?.text = if (snap.running) "⏸" else "▶"
             playBtn?.background = roundedBg(
                 if (snap.running) accentColor else (if (darkTheme) 0xFF23232B.toInt() else 0xFFE4E4EC.toInt()),
