@@ -1072,7 +1072,8 @@ object VisionEngine {
             val isTan = hv in 14..26 && sv <= 148 && vv >= 185
             val isWood = hv in 8..26 && sv >= 65 && vv < 195
             val isWhite = sv <= 35 && vv >= 210
-            if (isTan || isWood || isWhite) continue
+            val isPaleSky = hv in 90..114 && sv <= 125 && vv >= 210
+            if (isTan || isWood || isWhite || isPaleSky) continue
 
             if (sv >= 70 && vv >= 65) {
                 coloredH.add(hv)
