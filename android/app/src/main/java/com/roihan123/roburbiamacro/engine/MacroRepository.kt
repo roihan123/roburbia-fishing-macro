@@ -26,9 +26,6 @@ object MacroRepository {
     private val _accessibilityConnected = MutableStateFlow(false)
     val accessibilityConnected: StateFlow<Boolean> = _accessibilityConnected.asStateFlow()
 
-    private val _shizukuReady = MutableStateFlow(false)
-    val shizukuReady: StateFlow<Boolean> = _shizukuReady.asStateFlow()
-
     private val _dimmerActive = MutableStateFlow(false)
     val dimmerActive: StateFlow<Boolean> = _dimmerActive.asStateFlow()
 
@@ -78,10 +75,6 @@ object MacroRepository {
 
     fun setAccessibilityConnected(connected: Boolean) {
         _accessibilityConnected.value = connected
-    }
-
-    fun setShizukuReady(ready: Boolean) {
-        _shizukuReady.value = ready
     }
 
     fun setDimmerActive(active: Boolean) {

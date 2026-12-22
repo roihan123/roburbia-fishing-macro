@@ -19,15 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import com.roihan123.roburbiamacro.engine.MacroRepository
 import com.roihan123.roburbiamacro.io.MacroAccessibilityService
-import com.roihan123.roburbiamacro.io.ShizukuTouchController
 import com.roihan123.roburbiamacro.service.MacroForegroundService
-import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
 
     private val overlayGrantedState = mutableStateOf(false)
     private val batteryExemptState = mutableStateOf(false)
-    private val shizukuStatusState = mutableStateOf("")
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -51,41 +48,18 @@ class MainActivity : ComponentActivity() {
         requestScreenCapture()
     }
 
-    private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { reqCode, grantResult ->
-        if (reqCode == ShizukuTouchController.SHIZUKU_PERMISSION_REQUEST_CODE) {
-            refreshSystemStatuses()
-            val ok = grantResult == PackageManager.PERMISSION_GRANTED
-            Toast.makeText(
-                this,
-                if (ok) "Shizuku 60 Hz permission granted!" else "Shizuku permission denied.",
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-
-    private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
-        refreshSystemStatuses()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MacroRepository.init(this)
-
-        runCatching {
-            Shizuku.addRequestPermissionResultListener(shizukuPermListener)
-            Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener)
-        }
         refreshSystemStatuses()
 
         setContent {
             MacroAppScreen(
                 overlayGranted = overlayGrantedState.value,
                 batteryExempt = batteryExemptState.value,
-                shizukuStatus = shizukuStatusState.value,
                 onRequestOverlay = { openOverlayPermission() },
                 onOpenAccessibility = { openAccessibilitySettings() },
                 onRequestBatteryExempt = { openBatteryOptimization() },
-                onRequestShizuku = { requestShizukuPermission() },
                 onLaunchFloatingMacro = { launchFloatingMacroFlow() },
                 onStopFloatingMacro = { MacroForegroundService.stopService(this) },
                 onOpenRoblox = { launchRobloxApp() },
@@ -98,20 +72,11 @@ class MainActivity : ComponentActivity() {
         refreshSystemStatuses()
     }
 
-    override fun onDestroy() {
-        runCatching {
-            Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
-            Shizuku.removeBinderReceivedListener(shizukuBinderListener)
-        }
-        super.onDestroy()
-    }
-
     private fun refreshSystemStatuses() {
         overlayGrantedState.value = Settings.canDrawOverlays(this)
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         batteryExemptState.value = pm.isIgnoringBatteryOptimizations(packageName)
         MacroRepository.setAccessibilityConnected(MacroAccessibilityService.instance != null)
-        shizukuStatusState.value = ShizukuTouchController.statusSummary(this)
     }
 
     private fun openOverlayPermission() {
@@ -133,32 +98,6 @@ class MainActivity : ComponentActivity() {
         }
         runCatching { startActivity(intent) }.onFailure {
             runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-        }
-    }
-
-    private fun requestShizukuPermission() {
-        if (!ShizukuTouchController.isShizukuInstalled(this)) {
-            Toast.makeText(
-                this,
-                "Install Shizuku from Play Store / GitHub to enable 60 Hz Pro mode.",
-                Toast.LENGTH_LONG,
-            ).show()
-            return
-        }
-        if (!ShizukuTouchController.isShizukuBinderAlive()) {
-            Toast.makeText(
-                this,
-                "Open the Shizuku app and start it via Wireless Debugging first.",
-                Toast.LENGTH_LONG,
-            ).show()
-            return
-        }
-        if (ShizukuTouchController.hasShizukuPermission()) {
-            Toast.makeText(this, "Shizuku 60 Hz permission is already granted!", Toast.LENGTH_SHORT).show()
-            return
-        }
-        runCatching {
-            Shizuku.requestPermission(ShizukuTouchController.SHIZUKU_PERMISSION_REQUEST_CODE)
         }
     }
 

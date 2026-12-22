@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.sp
 import com.roihan123.roburbiamacro.R
 import com.roihan123.roburbiamacro.engine.MacroRepository
 import com.roihan123.roburbiamacro.model.CalibrationTarget
-import com.roihan123.roburbiamacro.model.InputBackend
 import com.roihan123.roburbiamacro.model.IntRect
 import com.roihan123.roburbiamacro.model.MacroConfig
 import com.roihan123.roburbiamacro.model.MacroSnapshot
@@ -100,11 +99,9 @@ private fun parseColorSafe(hex: String): Color =
 fun MacroAppScreen(
     overlayGranted: Boolean,
     batteryExempt: Boolean,
-    shizukuStatus: String,
     onRequestOverlay: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onRequestBatteryExempt: () -> Unit,
-    onRequestShizuku: () -> Unit,
     onLaunchFloatingMacro: () -> Unit,
     onStopFloatingMacro: () -> Unit,
     onOpenRoblox: () -> Unit,
@@ -114,7 +111,6 @@ fun MacroAppScreen(
     val snapshot by MacroRepository.snapshot.collectAsState()
     val serviceRunning by MacroRepository.serviceRunning.collectAsState()
     val accessibilityOk by MacroRepository.accessibilityConnected.collectAsState()
-    val shizukuReady by MacroRepository.shizukuReady.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -219,18 +215,14 @@ fun MacroAppScreen(
             when (selectedTab) {
                 0 -> HomeTab(
                     p = palette,
-                    config = config,
                     snapshot = snapshot,
                     serviceRunning = serviceRunning,
                     overlayGranted = overlayGranted,
                     accessibilityOk = accessibilityOk,
                     batteryExempt = batteryExempt,
-                    shizukuStatus = shizukuStatus,
-                    shizukuReady = shizukuReady,
                     onRequestOverlay = onRequestOverlay,
                     onOpenAccessibility = onOpenAccessibility,
                     onRequestBatteryExempt = onRequestBatteryExempt,
-                    onRequestShizuku = onRequestShizuku,
                     onLaunchFloatingMacro = onLaunchFloatingMacro,
                     onStopFloatingMacro = onStopFloatingMacro,
                     onOpenRoblox = onOpenRoblox,
@@ -245,7 +237,7 @@ fun MacroAppScreen(
                         }
                     },
                 )
-                2 -> TuningTab(p = palette, config = config, shizukuReady = shizukuReady)
+                2 -> TuningTab(p = palette, config = config)
                 3 -> DiscordTab(p = palette, config = config, snapshot = snapshot)
             }
 
@@ -257,18 +249,14 @@ fun MacroAppScreen(
 @Composable
 private fun HomeTab(
     p: TonalPalette,
-    config: MacroConfig,
     snapshot: MacroSnapshot,
     serviceRunning: Boolean,
     overlayGranted: Boolean,
     accessibilityOk: Boolean,
     batteryExempt: Boolean,
-    shizukuStatus: String,
-    shizukuReady: Boolean,
     onRequestOverlay: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onRequestBatteryExempt: () -> Unit,
-    onRequestShizuku: () -> Unit,
     onLaunchFloatingMacro: () -> Unit,
     onStopFloatingMacro: () -> Unit,
     onOpenRoblox: () -> Unit,
@@ -280,22 +268,24 @@ private fun HomeTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(snapshot.state, color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(snapshot.detail, color = p.muted, fontSize = 12.sp)
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(p.surfaceAlt)
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = if (shizukuReady && config.inputBackend == InputBackend.SHIZUKU) "Shizuku 60Hz" else "A11y Mode",
-                    color = p.text,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+            if (snapshot.fps > 1f) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(p.surfaceAlt)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "${snapshot.fps.toInt()} FPS",
+                        color = p.text,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -364,14 +354,6 @@ private fun HomeTab(
             actionText = "Allow",
             onAction = onRequestBatteryExempt,
         )
-        PermissionRow(
-            p = p,
-            title = "4. Shizuku 60 Hz Pro (Optional)",
-            subtitle = shizukuStatus,
-            ok = shizukuReady,
-            actionText = "Connect",
-            onAction = onRequestShizuku,
-        )
     }
 
     // Quick how-to
@@ -425,44 +407,8 @@ private fun CalibrateTab(
 }
 
 @Composable
-private fun TuningTab(p: TonalPalette, config: MacroConfig, shizukuReady: Boolean) {
+private fun TuningTab(p: TonalPalette, config: MacroConfig) {
     val context = LocalContext.current
-
-    TonalCard(p) {
-        Text("TOUCH ENGINE", color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InputBackend.entries.forEach { mode ->
-                val selected = config.inputBackend == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) p.accent else p.surfaceAlt)
-                        .clickable {
-                            MacroRepository.updateConfig(context) { it.copy(inputBackend = mode) }
-                        }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = mode.displayName,
-                        color = if (selected) Color.White else p.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-        if (config.inputBackend == InputBackend.SHIZUKU && !shizukuReady) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Shizuku isn't connected yet — macro will automatically fall back to Accessibility until connected.",
-                color = Color(0xFFF59E0B),
-                fontSize = 11.5.sp,
-            )
-        }
-    }
 
     TonalCard(p) {
         Text("CASTING & REELING PHYSICS", color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)

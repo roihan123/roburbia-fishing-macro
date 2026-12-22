@@ -32,16 +32,6 @@ data class IntRect(
     }
 }
 
-enum class InputBackend(val id: String, val displayName: String) {
-    ACCESSIBILITY("accessibility", "Accessibility (Zero Setup)"),
-    SHIZUKU("shizuku", "Shizuku (60 Hz Pro)");
-
-    companion object {
-        fun fromId(id: String?): InputBackend =
-            entries.firstOrNull { it.id == id } ?: ACCESSIBILITY
-    }
-}
-
 enum class CalibrationTarget(val title: String, val hint: String) {
     BUTTON("Action Button", "Drag a box around the circular CAST / REEL IN / HOOK! button"),
     BAR("Fish Water Bar", "Hook 1 fish so FISH ON! appears, then box the blue water bar"),
@@ -54,7 +44,6 @@ data class MacroConfig(
     val barRect: IntRect? = null,
     val castBarRect: IntRect? = null,
     val catchCardRect: IntRect? = null,
-    val inputBackend: InputBackend = InputBackend.ACCESSIBILITY,
     val castHoldSec: Float = 1.10f,
     val castTargetPct: Float = 0.95f,
     val postCatchDelaySec: Float = 1.6f,
@@ -81,7 +70,6 @@ data class MacroConfig(
         barRect?.let { put("bar_rect", it.toJson()) }
         castBarRect?.let { put("cast_bar_rect", it.toJson()) }
         catchCardRect?.let { put("catch_card_rect", it.toJson()) }
-        put("input_backend", inputBackend.id)
         put("cast_hold_sec", castHoldSec.toDouble())
         put("cast_target_pct", castTargetPct.toDouble())
         put("post_catch_delay_sec", postCatchDelaySec.toDouble())
@@ -114,7 +102,6 @@ data class MacroConfig(
                     barRect = IntRect.fromJson(obj.optJSONArray("bar_rect")),
                     castBarRect = IntRect.fromJson(obj.optJSONArray("cast_bar_rect")),
                     catchCardRect = IntRect.fromJson(obj.optJSONArray("catch_card_rect")),
-                    inputBackend = InputBackend.fromId(obj.optString("input_backend", "accessibility")),
                     castHoldSec = obj.optDouble("cast_hold_sec", 1.10).toFloat(),
                     castTargetPct = obj.optDouble("cast_target_pct", 0.95).toFloat(),
                     postCatchDelaySec = obj.optDouble("post_catch_delay_sec", 1.6).toFloat(),
@@ -156,7 +143,6 @@ data class MacroSnapshot(
     val buttonLabel: String = "NONE",
     val running: Boolean = false,
     val holdingTouch: Boolean = false,
-    val activeBackend: String = "Accessibility",
     val casts: Int = 0,
     val hooks: Int = 0,
     val catches: Int = 0,

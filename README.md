@@ -42,8 +42,8 @@ python app.py
 ```
 Or double-click `run_macro.bat`.
 
-### Option 3: Standalone Android App (No Root, No PC)
-See [`android/README.md`](android/README.md) for the native Kotlin Android edition (with floating freeze-frame calibration, AccessibilityService + optional Shizuku 60 Hz Pro reeling, hardware 1% AFK Ultra-Dim, and Discord catch/collage alerts). Download the latest auto-built `.apk` from the [**Actions**](https://github.com/roihan123/roburbia-fishing-macro/actions/workflows/build-android.yml) tab (or Releases).
+### Option 3: Standalone Android App (No Root, No PC, No 3rd-Party Apps)
+See [`android/README.md`](android/README.md) for the native Kotlin Android edition (with floating freeze-frame calibration, built-in Accessibility touch & Roblox focus guard, hardware 1% AFK Ultra-Dim, and Discord catch/collage alerts). Download the latest `.apk` from [**Releases**](https://github.com/roihan123/roburbia-fishing-macro/releases).
 
 ---
 

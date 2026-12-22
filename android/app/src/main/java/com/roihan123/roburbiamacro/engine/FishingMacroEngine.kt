@@ -1,6 +1,5 @@
 package com.roihan123.roburbiamacro.engine
 
-import com.roihan123.roburbiamacro.model.InputBackend
 import com.roihan123.roburbiamacro.model.IntRect
 import com.roihan123.roburbiamacro.model.MacroConfig
 import com.roihan123.roburbiamacro.model.MacroSnapshot
@@ -21,7 +20,7 @@ import kotlin.math.max
  */
 class FishingMacroEngine(
     private val grabber: FrameGrabber,
-    private val touchProvider: (InputBackend) -> TouchController,
+    private val touch: TouchController,
     private val isRobloxFocused: () -> Boolean,
     val telemetry: TelemetryManager,
     private val onSnapshot: (MacroSnapshot) -> Unit,
@@ -62,12 +61,7 @@ class FishingMacroEngine(
         synchronized(cfgLock) {
             config = newCfg
             // Slightly stronger PD braking under AccessibilityService latency if user left default 0.14
-            val effKd = if (newCfg.inputBackend == InputBackend.ACCESSIBILITY && newCfg.kdBar <= 0.145f) {
-                newCfg.kdBar + 0.025f
-            } else {
-                newCfg.kdBar
-            }
-            controller.kdBar = effKd
+            controller.kdBar = if (newCfg.kdBar <= 0.145f) newCfg.kdBar + 0.025f else newCfg.kdBar
             controller.kdFish = newCfg.kdFish
             controller.gravityBias = newCfg.gravityBias
         }
@@ -87,14 +81,13 @@ class FishingMacroEngine(
         if (!cfg.isCalibrated) {
             return false to "Calibrate Action Button & Fish Water Bar first."
         }
-        val touch = activeTouch(cfg)
         if (!touch.isReady) {
-            return false to "${touch.modeName} is not enabled yet."
+            return false to "Enable Accessibility Touch Engine in Settings first."
         }
         running.set(true)
         telemetry.markSessionRunning(true)
         pushSnapshot(force = true)
-        return true to "Macro started (${touch.modeName})."
+        return true to "Macro started."
     }
 
     fun stopMacro() {
@@ -132,15 +125,8 @@ class FishingMacroEngine(
         telemetry.shutdown()
     }
 
-    private fun activeTouch(cfg: MacroConfig): TouchController {
-        val preferred = touchProvider(cfg.inputBackend)
-        if (preferred.isReady) return preferred
-        return touchProvider(InputBackend.ACCESSIBILITY)
-    }
-
     private fun releaseAllInputs() {
-        runCatching { touchProvider(InputBackend.ACCESSIBILITY).forceRelease() }
-        runCatching { touchProvider(InputBackend.SHIZUKU).forceRelease() }
+        runCatching { touch.forceRelease() }
     }
 
     private fun canAct(cfg: MacroConfig): Boolean {
@@ -160,8 +146,6 @@ class FishingMacroEngine(
         val now = System.currentTimeMillis()
         if (!force && (now - lastSnapshotPushMs) < 120L) return
         lastSnapshotPushMs = now
-        val cfg = synchronized(cfgLock) { config }
-        val touch = activeTouch(cfg)
         onSnapshot(
             MacroSnapshot(
                 state = state,
@@ -169,7 +153,6 @@ class FishingMacroEngine(
                 buttonLabel = buttonLabel,
                 running = running.get(),
                 holdingTouch = touch.isHolding,
-                activeBackend = touch.modeName,
                 casts = casts,
                 hooks = hooks,
                 catches = catches,
@@ -382,10 +365,9 @@ class FishingMacroEngine(
                     continue
                 }
 
-                val touch = activeTouch(cfg)
                 if (!touch.isReady) {
                     stopMacro()
-                    setStatus("PAUSED", "${touch.modeName} disconnected — re-enable in Settings.")
+                    setStatus("PAUSED", "Accessibility Touch Engine disconnected — re-enable in Settings.")
                     continue
                 }
 

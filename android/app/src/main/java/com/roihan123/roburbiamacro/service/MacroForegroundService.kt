@@ -20,8 +20,6 @@ import com.roihan123.roburbiamacro.engine.FishingMacroEngine
 import com.roihan123.roburbiamacro.engine.MacroRepository
 import com.roihan123.roburbiamacro.io.MacroAccessibilityService
 import com.roihan123.roburbiamacro.io.ScreenCapturer
-import com.roihan123.roburbiamacro.io.ShizukuTouchController
-import com.roihan123.roburbiamacro.model.InputBackend
 import com.roihan123.roburbiamacro.overlay.OverlayManager
 import com.roihan123.roburbiamacro.telemetry.TelemetryManager
 import com.roihan123.roburbiamacro.ui.MainActivity
@@ -68,7 +66,6 @@ class MacroForegroundService : Service() {
     }
 
     private var capturer: ScreenCapturer? = null
-    private var shizukuController: ShizukuTouchController? = null
     private var engine: FishingMacroEngine? = null
     private var overlayManager: OverlayManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -157,17 +154,12 @@ class MacroForegroundService : Service() {
         cap.start()
         capturer = cap
 
-        val shizuku = ShizukuTouchController(this).apply { bindIfPermitted() }
-        shizukuController = shizuku
-
         val logsDir = File(getExternalFilesDir(null) ?: filesDir, "logs")
         val telemetry = TelemetryManager(logsDir = logsDir)
 
         val eng = FishingMacroEngine(
             grabber = cap,
-            touchProvider = { backend ->
-                if (backend == InputBackend.SHIZUKU) shizuku else MacroAccessibilityService.touchController
-            },
+            touch = MacroAccessibilityService.touchController,
             isRobloxFocused = { MacroAccessibilityService.isRobloxForeground() },
             telemetry = telemetry,
             onSnapshot = { snap ->
@@ -214,9 +206,6 @@ class MacroForegroundService : Service() {
         MacroRepository.onToggleDimmer = { overlay.toggleDimmer() }
         MacroRepository.onConfigApplied = { cfg ->
             eng.updateConfig(cfg)
-            if (cfg.inputBackend == InputBackend.SHIZUKU) {
-                shizuku.bindIfPermitted()
-            }
             overlay.applyTheme(cfg)
         }
 
@@ -237,8 +226,6 @@ class MacroForegroundService : Service() {
         overlayManager = null
         runCatching { engine?.shutdown() }
         engine = null
-        runCatching { shizukuController?.unbind() }
-        shizukuController = null
         runCatching { capturer?.close() }
         capturer = null
         runCatching {

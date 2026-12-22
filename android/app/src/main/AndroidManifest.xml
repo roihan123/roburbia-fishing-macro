@@ -11,7 +11,6 @@
 
     <queries>
         <package android:name="com.roblox.client" />
-        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <application

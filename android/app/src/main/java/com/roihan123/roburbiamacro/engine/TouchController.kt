@@ -3,9 +3,8 @@ package com.roihan123.roburbiamacro.engine
 import com.roihan123.roburbiamacro.model.IntRect
 
 /**
- * Unified touch injection interface implemented by both:
- *  - AccessibilityTouchController (no root, zero extra apps, chained willContinue strokes)
- *  - ShizukuTouchController (no root, optional Shizuku 60 Hz instant MotionEvent injection)
+ * Touch injection interface backed by Android's built-in AccessibilityService
+ * (no root, no 3rd-party apps, seamless chained willContinue strokes).
  */
 interface TouchController {
     val modeName: String
