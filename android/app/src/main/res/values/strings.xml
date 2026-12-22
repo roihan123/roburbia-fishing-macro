@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Roburbia Macro</string>
+    <string name="accessibility_service_label">Roburbia Fishing Macro Touch Engine</string>
+    <string name="accessibility_service_desc">Injects touch hold/release gestures on the Roburbia fishing button and pauses automatically if you leave Roblox.</string>
+</resources>
