@@ -111,10 +111,13 @@ def disable_high_res_timer() -> None:
 
 ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
 
+SM_CXSCREEN = 0
+SM_CYSCREEN = 1
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
 SM_CXVIRTUALSCREEN = 78
 SM_CYVIRTUALSCREEN = 79
+SPI_GETWORKAREA = 0x0030
 
 SRCCOPY = 0x00CC0020
 CAPTUREBLT = 0x40000000
@@ -233,6 +236,14 @@ user32.GetWindowTextW.restype = ctypes.c_int
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowRect.restype = wintypes.BOOL
 
+user32.SystemParametersInfoW.argtypes = [
+    wintypes.UINT,
+    wintypes.UINT,
+    ctypes.c_void_p,
+    wintypes.UINT,
+]
+user32.SystemParametersInfoW.restype = wintypes.BOOL
+
 user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 user32.MapVirtualKeyW.restype = wintypes.UINT
 
@@ -287,6 +298,28 @@ def get_virtual_screen_rect() -> Tuple[int, int, int, int]:
     vw = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
     vh = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
     return vx, vy, vw, vh
+
+
+def get_primary_screen_size() -> Tuple[int, int]:
+    """Return (width, height) of the primary monitor."""
+    init_dpi_awareness()
+    w = int(user32.GetSystemMetrics(SM_CXSCREEN))
+    h = int(user32.GetSystemMetrics(SM_CYSCREEN))
+    return max(1, w), max(1, h)
+
+
+def get_work_area_rect() -> Tuple[int, int, int, int]:
+    """Return (x, y, width, height) of the primary monitor usable work area
+    (excluding the Windows taskbar)."""
+    init_dpi_awareness()
+    rect = wintypes.RECT()
+    if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+        w = int(rect.right - rect.left)
+        h = int(rect.bottom - rect.top)
+        if w > 0 and h > 0:
+            return int(rect.left), int(rect.top), w, h
+    sw, sh = get_primary_screen_size()
+    return 0, 0, sw, max(200, sh - 48)
 
 
 def get_foreground_window_title() -> str:

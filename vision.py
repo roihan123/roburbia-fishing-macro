@@ -29,7 +29,7 @@ import numpy as np
 
 @dataclass
 class ButtonReading:
-    label: str           # "CAST" | "REEL_IN" | "HOOK" | "REEL" | "NONE"
+    label: str           # "CAST" | "REEL_IN" | "HOOK" | "REEL" | "BUSY" | "NONE"
     is_hook: bool
     is_green: bool
     is_cast: bool
@@ -38,14 +38,220 @@ class ButtonReading:
     green_ratio: float
     letter_count: int = 0
     word_aspect: float = 0.0
+    text_sig: Optional[np.ndarray] = None
 
 
-def analyze_action_button(bgr: np.ndarray, bar_active: bool = False) -> ButtonReading:
-    """Classify the circular action button into HOOK, REEL, REEL_IN, CAST, or NONE.
+class ButtonTemplateTracker:
+    """Learns the visual white-text signatures of CAST and REEL_IN buttons
+    automatically so detection works in any Roblox display language (English,
+    Bahasa Indonesia, Spanish, French, Japanese, Chinese, Arabic, etc.)."""
 
-    Uses crop-invariant connected-component letter count & word aspect ratio so
-    CAST (4 letters, aspect ~3.5) vs REEL IN (6 letters, aspect ~4.9) stays exact
-    whether the user boxed the button loosely or tightly inside the green circle.
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.cast_sig: Optional[np.ndarray] = None
+        self.reel_in_sig: Optional[np.ndarray] = None
+
+    def learn_cast(self, sig: Optional[np.ndarray]) -> None:
+        if sig is not None and float(sig.max()) > 0.1:
+            self.cast_sig = sig.copy()
+
+    def learn_reel_in(self, sig: Optional[np.ndarray]) -> None:
+        if sig is not None and float(sig.max()) > 0.1:
+            self.reel_in_sig = sig.copy()
+
+
+def signature_similarity(
+    sig_a: Optional[np.ndarray],
+    sig_b: Optional[np.ndarray],
+) -> float:
+    """Compare two normalized (32x128) button white-text masks using shift-tolerant
+    zero-mean Pearson NCC blended with binary IoU."""
+    if sig_a is None or sig_b is None or sig_a.shape != sig_b.shape:
+        return 0.0
+    a0 = sig_a - float(sig_a.mean())
+    b0 = sig_b - float(sig_b.mean())
+    na = float(np.linalg.norm(a0))
+    nb = float(np.linalg.norm(b0))
+    if na < 1e-6 or nb < 1e-6:
+        return 0.0
+    a_u = a0 / na
+    b_u = b0 / nb
+    ab = sig_a > 0.35
+    bb = sig_b > 0.35
+
+    best_ncc = -1.0
+    best_iou = 0.0
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            bs = np.roll(np.roll(b_u, dy, axis=0), dx, axis=1)
+            s = float(np.sum(a_u * bs))
+            if s > best_ncc:
+                best_ncc = s
+            bbs = np.roll(np.roll(bb, dy, axis=0), dx, axis=1)
+            inter = float(np.sum(ab & bbs))
+            union = float(np.sum(ab | bbs))
+            iou = inter / max(1.0, union)
+            if iou > best_iou:
+                best_iou = iou
+    return 0.5 * max(0.0, best_ncc) + 0.5 * best_iou
+
+
+def _extract_button_text(
+    bgr: np.ndarray,
+    hsv: np.ndarray,
+    green_mask: np.ndarray,
+) -> Tuple[bool, Optional[np.ndarray], int, float, bool, bool, int]:
+    """Extract main-word text mask & signature anchored to the green circle.
+
+    Returns:
+        (is_busy, sig, n_letters, word_aspect, is_all_caps, has_word_gap, second_word_len)
+    """
+    rh, rw = bgr.shape[:2]
+    S, V = hsv[:, :, 1], hsv[:, :, 2]
+
+    # Anchor to the largest teal-green component (the circular button itself)
+    n_g, _g_labels, g_stats, _ = cv2.connectedComponentsWithStats(
+        green_mask.astype(np.uint8) * 255
+    )
+    if n_g > 1:
+        best_g = 1 + int(np.argmax(g_stats[1:, cv2.CC_STAT_AREA]))
+        cx1 = int(g_stats[best_g, cv2.CC_STAT_LEFT])
+        cy1 = int(g_stats[best_g, cv2.CC_STAT_TOP])
+        cw = int(g_stats[best_g, cv2.CC_STAT_WIDTH])
+        ch = int(g_stats[best_g, cv2.CC_STAT_HEIGHT])
+    else:
+        cx1, cy1, cw, ch = 0, 0, rw, rh
+
+    if cw < 16 or ch < 16:
+        cx1, cy1, cw, ch = 0, 0, rw, rh
+    cx2, cy2 = cx1 + cw - 1, cy1 + ch - 1
+
+    # Detect ultra-tight crop inside the circle (no decorative rim present)
+    border_touch = (
+        float(green_mask[0, :].mean()) > 0.55
+        and float(green_mask[-1, :].mean()) > 0.55
+        and float(green_mask[:, 0].mean()) > 0.55
+        and float(green_mask[:, -1].mean()) > 0.55
+    )
+
+    yy, xx = np.ogrid[:rh, :rw]
+    cx = 0.5 * (cx1 + cx2)
+    cy = 0.5 * (cy1 + cy2)
+    rx = max(1.0, cw * 0.5)
+    ry = max(1.0, ch * 0.5)
+    rel_y = (yy - cy1) / float(max(1, ch))
+
+    if border_touch:
+        roi_mask = (rel_y >= 0.08) & (rel_y <= 0.65)
+    else:
+        # Inner ellipse (r <= 0.84) excludes the circular white rim;
+        # vertical band [0.16, 0.60] captures the main label while excluding
+        # the bottom keybind subtitle ("Space" / "Luar Angkasa" / etc.).
+        dist_sq = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
+        roi_mask = (dist_sq <= 0.84 ** 2) & (rel_y >= 0.16) & (rel_y <= 0.60)
+
+    white = ((S < 62) & (V > 195)) & roi_mask
+    num, _labels, stats, _centroids = cv2.connectedComponentsWithStats(
+        white.astype(np.uint8) * 255
+    )
+
+    min_area = max(4, int(cw * ch * 0.00025))
+    comps: list[Tuple[int, int, int, int, int]] = []
+    total_area = 0
+    for idx in range(1, num):
+        lx, ly, lw, lh, area = (int(stats[idx, c]) for c in range(5))
+        if area < min_area or lh < 3:
+            continue
+        if not border_touch and (
+            ly <= 0 or (ly + lh) >= rh or lx <= 0 or (lx + lw) >= rw
+        ):
+            continue
+        comps.append((lx, ly, lw, lh, area))
+        total_area += area
+
+    max_h = max((c[3] for c in comps), default=0)
+    max_h_ratio = max_h / float(max(1, ch))
+    area_ratio = total_area / float(max(1, cw * ch))
+
+    # "..." cooldown (BUSY) has tiny dots (~0.032 height ratio, ~0.0025 area ratio);
+    # real text in any script (Latin, Indonesian, CJK, Arabic, Cyrillic) is >2x larger.
+    if not comps or max_h_ratio < 0.068 or area_ratio < 0.0065:
+        return True, None, 0, 0.0, False, False, 0
+
+    # Circle-anchored normalized white-text signature (32x128)
+    if border_touch:
+        sx1, sx2 = 0, rw
+        sy1, sy2 = max(0, int(rh * 0.08)), min(rh, int(rh * 0.65) + 1)
+    else:
+        sx1 = max(0, int(cx1 + cw * 0.08))
+        sx2 = min(rw, int(cx2 - cw * 0.08) + 1)
+        sy1 = max(0, int(cy1 + ch * 0.16))
+        sy2 = min(rh, int(cy1 + ch * 0.60) + 1)
+
+    sig: Optional[np.ndarray] = None
+    band = white[sy1:sy2, sx1:sx2].astype(np.float32)
+    if band.size > 0 and band.shape[0] >= 4 and band.shape[1] >= 8:
+        sig = cv2.resize(band, (128, 32), interpolation=cv2.INTER_AREA)
+
+    # Horizontal word-row metrics (supports mixed-case / Title Case words like "Pemeran")
+    n_letters = 0
+    word_aspect = 0.0
+    is_all_caps = False
+    has_word_gap = False
+    second_word_len = 0
+
+    main = [c for c in comps if c[3] >= max_h * 0.45]
+    if main:
+        med_y = float(np.median([c[1] + c[3] * 0.5 for c in main]))
+        line = sorted(
+            [
+                c
+                for c in main
+                if abs((c[1] + c[3] * 0.5) - med_y) <= max(6.0, max_h * 0.70)
+            ],
+            key=lambda c: c[0],
+        )
+        if line:
+            lx1 = min(c[0] for c in line)
+            lx2 = max(c[0] + c[2] for c in line)
+            ly1 = min(c[1] for c in line)
+            ly2 = max(c[1] + c[3] for c in line)
+            n_letters = len(line)
+            word_aspect = (lx2 - lx1) / float(max(1, ly2 - ly1))
+            hs = [c[3] for c in line]
+            is_all_caps = min(hs) >= (max(hs) * 0.78)
+            if len(line) >= 3:
+                gaps = [
+                    max(0, line[i + 1][0] - (line[i][0] + line[i][2]))
+                    for i in range(len(line) - 1)
+                ]
+                med_gap = float(np.median(gaps))
+                max_gap = float(max(gaps))
+                if (
+                    max_gap >= max(max_h * 0.22, med_gap * 1.85, 2.0)
+                    and max_gap > med_gap + 1.0
+                ):
+                    has_word_gap = True
+                    split_idx = int(np.argmax(gaps))
+                    second_word_len = len(line) - (split_idx + 1)
+
+    return False, sig, n_letters, word_aspect, is_all_caps, has_word_gap, second_word_len
+
+
+def analyze_action_button(
+    bgr: np.ndarray,
+    bar_active: bool = False,
+    tracker: Optional[ButtonTemplateTracker] = None,
+) -> ButtonReading:
+    """Classify the circular action button into HOOK, REEL, REEL_IN, CAST, BUSY, or NONE.
+
+    Language-agnostic:
+      - HOOK, REEL, NONE, and BUSY ("...") are detected purely from color/geometry.
+      - CAST vs REEL_IN uses auto-learned visual text signatures (via `tracker`)
+        for any Roblox display language (Bahasa Indonesia, Spanish, CJK, etc.),
+        with an English "REEL IN" fallback before the first cast is observed.
     """
     if bgr is None or bgr.size == 0 or bgr.shape[0] < 16 or bgr.shape[1] < 16:
         return ButtonReading("NONE", False, False, False, False, 0.0, 0.0, 0, 0.0)
@@ -72,50 +278,77 @@ def analyze_action_button(bgr: np.ndarray, bar_active: bool = False) -> ButtonRe
     if bar_active:
         return ButtonReading("REEL", False, True, False, False, orange_ratio, green_ratio, 0, 0.0)
 
-    # Crop-invariant letter analysis in the upper ~74% of the button
-    rh, rw = bgr.shape[:2]
-    upper = hsv[: max(14, int(rh * 0.74)), :]
-    white = ((upper[:, :, 1] < 58) & (upper[:, :, 2] > 200)).astype(np.uint8) * 255
-    num, _labels, stats, _centroids = cv2.connectedComponentsWithStats(white)
+    (
+        is_busy,
+        sig,
+        n_letters,
+        word_aspect,
+        is_all_caps,
+        has_word_gap,
+        second_word_len,
+    ) = _extract_button_text(bgr, hsv, green_mask)
 
-    letters: list[Tuple[int, int, int, int, int]] = []
-    min_h = max(7, int(rh * 0.11))
-    max_h = max(min_h + 6, int(rh * 0.44))
-    max_w = max(8, int(rw * 0.30))
-    for idx in range(1, num):
-        lx, ly, lw, lh, area = (int(stats[idx, c]) for c in range(5))
-        if area < 14:
-            continue
-        # Ignore outer white circular rim touching the top/bottom crop border
-        if ly <= 1 or (ly + lh) >= upper.shape[0] - 1:
-            continue
-        if lh < min_h or lh > max_h or lw > max_w:
-            continue
-        letters.append((lx, ly, lw, lh, area))
+    if is_busy:
+        return ButtonReading("BUSY", False, True, False, False, orange_ratio, green_ratio, 0, 0.0)
 
-    n_letters = 0
-    word_aspect = 0.0
-    if letters:
-        # Pick the horizontal word line with the tallest letters (ignores small "Space" pill text!)
-        tallest_h = max(b[3] for b in letters)
-        main_candidates = [b for b in letters if b[3] >= tallest_h * 0.72]
-        ys_c = [b[1] + b[3] * 0.5 for b in main_candidates]
-        med_y = float(np.median(ys_c))
-        line = [b for b in main_candidates if abs((b[1] + b[3] * 0.5) - med_y) <= max(6.0, tallest_h * 0.65)]
-        if line:
-            lx1 = min(b[0] for b in line)
-            lx2 = max(b[0] + b[2] for b in line)
-            ly1 = min(b[1] for b in line)
-            ly2 = max(b[1] + b[3] for b in line)
-            n_letters = len(line)
-            word_aspect = (lx2 - lx1) / float(max(1, ly2 - ly1))
+    # 1. Learned language-agnostic template matching (once CAST / REEL_IN observed)
+    if tracker is not None and sig is not None:
+        if tracker.cast_sig is not None and tracker.reel_in_sig is not None:
+            sim_c = signature_similarity(sig, tracker.cast_sig)
+            sim_r = signature_similarity(sig, tracker.reel_in_sig)
+            if sim_r >= sim_c + 0.04 and sim_r >= 0.55:
+                return ButtonReading(
+                    "REEL_IN", False, True, False, True,
+                    orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                )
+            if sim_c >= sim_r + 0.04 and sim_c >= 0.55:
+                return ButtonReading(
+                    "CAST", False, True, True, False,
+                    orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                )
+            if max(sim_c, sim_r) >= 0.55:
+                if sim_r > sim_c:
+                    return ButtonReading(
+                        "REEL_IN", False, True, False, True,
+                        orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                    )
+                return ButtonReading(
+                    "CAST", False, True, True, False,
+                    orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                )
+        elif tracker.cast_sig is not None:
+            sim_c = signature_similarity(sig, tracker.cast_sig)
+            if sim_c >= 0.72:
+                return ButtonReading(
+                    "CAST", False, True, True, False,
+                    orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                )
+            if sim_c <= 0.62:
+                return ButtonReading(
+                    "REEL_IN", False, True, False, True,
+                    orange_ratio, green_ratio, n_letters, word_aspect, sig,
+                )
 
-    # CAST: 4 letters, aspect ~3.50 | REEL IN: 6 letters, aspect ~4.88 | BUSY: "..." (0-1 letters)
-    if n_letters >= 5 or word_aspect >= 4.15:
-        return ButtonReading("REEL_IN", False, True, False, True, orange_ratio, green_ratio, n_letters, word_aspect)
-    if n_letters >= 2 and word_aspect >= 1.60:
-        return ButtonReading("CAST", False, True, True, False, orange_ratio, green_ratio, n_letters, word_aspect)
-    return ButtonReading("BUSY", False, True, False, False, orange_ratio, green_ratio, n_letters, word_aspect)
+    # 2. Cold-start fallback before first cast: recognize English "REEL IN"
+    #    (2 ALL-CAPS words: 4 letters + space + 2 letters, aspect >= 4.15) while
+    #    allowing translated CAST words (e.g. Indonesian "Pemeran", Spanish "Lanzar",
+    #    Japanese/Chinese/Arabic) to classify cleanly as CAST.
+    is_english_reel_in = (
+        (n_letters >= 5 or word_aspect >= 4.15)
+        and is_all_caps
+        and has_word_gap
+        and second_word_len in (1, 2)
+    )
+    if is_english_reel_in:
+        return ButtonReading(
+            "REEL_IN", False, True, False, True,
+            orange_ratio, green_ratio, n_letters, word_aspect, sig,
+        )
+
+    return ButtonReading(
+        "CAST", False, True, True, False,
+        orange_ratio, green_ratio, n_letters, word_aspect, sig,
+    )
 
 
 # ---------------------------------------------------------------------------

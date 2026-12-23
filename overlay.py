@@ -13,7 +13,7 @@ from typing import Callable, Optional, Tuple
 import numpy as np
 from PIL import Image, ImageTk
 
-from win_io import get_virtual_screen_rect, grab_virtual_desktop_rgb
+from win_io import get_primary_screen_size, get_virtual_screen_rect, grab_virtual_desktop_rgb
 
 
 Rect = Tuple[int, int, int, int]  # (x, y, w, h) in virtual desktop coordinates
@@ -77,13 +77,15 @@ class RegionSelectorOverlay:
             self._photo = ImageTk.PhotoImage(pil_img)
             canvas.create_image(0, 0, anchor="nw", image=self._photo)
 
-        # Instruction banner centered near top of primary monitor (around x=960)
-        banner_x = max(320, min(vw - 320, abs(vx) + 960))
+        # Instruction banner centered near top of primary monitor (scales to any resolution)
+        pw, _ph = get_primary_screen_size()
+        half_w = min(360, max(160, (pw // 2) - 24))
+        banner_x = max(half_w + 12, min(vw - half_w - 12, abs(vx) + (pw // 2)))
         banner_y = max(46, abs(vy) + 46)
         canvas.create_rectangle(
-            banner_x - 360,
+            banner_x - half_w,
             banner_y - 26,
-            banner_x + 360,
+            banner_x + half_w,
             banner_y + 26,
             fill="#121622",
             outline=accent_color,
@@ -95,6 +97,7 @@ class RegionSelectorOverlay:
             text=f"{prompt}   |   Drag to select  •  ESC / Right-Click to cancel",
             fill="#f1f5f9",
             font=("Segoe UI", 11, "bold"),
+            width=max(240, half_w * 2 - 24),
         )
 
         canvas.bind("<ButtonPress-1>", self._on_press)

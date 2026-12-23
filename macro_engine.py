@@ -19,6 +19,7 @@ from vision import (
     BarReading,
     BarTrackerState,
     ButtonReading,
+    ButtonTemplateTracker,
     CastBarReading,
     ReelController,
     analyze_action_button,
@@ -28,6 +29,7 @@ from vision import (
     render_debug_bar,
     render_debug_button,
     render_debug_cast_bar,
+    signature_similarity,
 )
 from win_io import (
     MouseButtonController,
@@ -118,6 +120,7 @@ class FishingMacroEngine:
         self._cast_cap = RegionCapturer()
         self._card_cap = RegionCapturer()
         self._tracker = BarTrackerState()
+        self._btn_tracker = ButtonTemplateTracker()
         self._controller = ReelController(
             kd_bar=config.kd_bar,
             kd_fish=config.kd_fish,
@@ -200,6 +203,8 @@ class FishingMacroEngine:
                     setattr(self.config, k, v)
             if "cast_input_mode" in kwargs:
                 self._auto_prefer_mouse = False
+            if "button_rect" in kwargs:
+                self._btn_tracker.reset()
             self._controller.kd_bar = self.config.kd_bar
             self._controller.kd_fish = self.config.kd_fish
             self._controller.gravity_bias = self.config.gravity_bias
@@ -345,9 +350,11 @@ class FishingMacroEngine:
         else:
             btn_bgr = self._btn_cap.grab(btn_rect) if btn_rect else None
             btn_r = (
-                analyze_action_button(btn_bgr, bar_active=bar_r.panel_active)
+                analyze_action_button(
+                    btn_bgr, bar_active=bar_r.panel_active, tracker=self._btn_tracker
+                )
                 if btn_bgr is not None
-                else ButtonReading("NONE", False, False, False, False, 0.0, 0.0, 0.0)
+                else ButtonReading("NONE", False, False, False, False, 0.0, 0.0, 0, 0.0)
             )
 
         if cast_pair is not None:
@@ -430,6 +437,17 @@ class FishingMacroEngine:
             self._mouse.release(park_xy=park_xy if use_mouse else None)
 
         bar_seen = False
+        pre_btn_bgr = self._btn_cap.grab(btn_rect)
+        pre_btn_r = (
+            analyze_action_button(pre_btn_bgr, bar_active=False, tracker=self._btn_tracker)
+            if pre_btn_bgr is not None
+            else None
+        )
+        pre_cast_sig = (
+            pre_btn_r.text_sig
+            if (pre_btn_r is not None and pre_btn_r.is_green and pre_btn_r.label != "BUSY")
+            else None
+        )
 
         if cast_rect is not None:
             self._set_status("CASTING", f"{label}: charging to {int(cast_target * 100)}%...")
@@ -459,6 +477,8 @@ class FishingMacroEngine:
                     )
 
                     if cast_r.is_visible:
+                        if not bar_seen and pre_cast_sig is not None and self._btn_tracker.cast_sig is None:
+                            self._btn_tracker.learn_cast(pre_cast_sig)
                         bar_seen = True
                         if cast_r.fill_ratio > peak_fill + 0.008:
                             peak_fill = cast_r.fill_ratio
@@ -525,7 +545,7 @@ class FishingMacroEngine:
             if not self._can_act(require_focus):
                 return "interrupted"
             btn_bgr = self._btn_cap.grab(btn_rect)
-            btn_r = analyze_action_button(btn_bgr, bar_active=False)
+            btn_r = analyze_action_button(btn_bgr, bar_active=False, tracker=self._btn_tracker)
             self._refresh_all_previews(
                 btn_rect,
                 bar_rect,
@@ -534,12 +554,30 @@ class FishingMacroEngine:
                 accent,
                 btn_pair=(btn_bgr, btn_r),
             )
-            if btn_r.is_reel_in or btn_r.is_hook:
+
+            text_changed = False
+            text_same = False
+            if (
+                pre_cast_sig is not None
+                and btn_r.text_sig is not None
+                and btn_r.is_green
+                and btn_r.label != "BUSY"
+            ):
+                sim_pre = signature_similarity(btn_r.text_sig, pre_cast_sig)
+                if sim_pre <= 0.68:
+                    text_changed = True
+                elif sim_pre >= 0.76:
+                    text_same = True
+
+            if btn_r.is_hook or text_changed or (pre_cast_sig is None and btn_r.is_reel_in):
                 reel_in_streak += 1
                 still_cast_streak = 0
                 if reel_in_streak >= 2:
+                    if text_changed and pre_cast_sig is not None and btn_r.text_sig is not None:
+                        self._btn_tracker.learn_cast(pre_cast_sig)
+                        self._btn_tracker.learn_reel_in(btn_r.text_sig)
                     return "thrown"
-            elif btn_r.is_cast:
+            elif text_same or (pre_cast_sig is None and btn_r.is_cast):
                 still_cast_streak += 1
                 reel_in_streak = 0
             time.sleep(0.025)
@@ -571,6 +609,7 @@ class FishingMacroEngine:
         wait_tick = 0
         was_unfocused = False
         consecutive_cast_retries = 0
+        consecutive_bite_timeouts = 0
 
         # Post-catch & disconnect monitoring state
         expect_catch_card = False
@@ -603,6 +642,7 @@ class FishingMacroEngine:
                     missing_active_frames = 0
                     was_unfocused = False
                     consecutive_cast_retries = 0
+                    consecutive_bite_timeouts = 0
                     expect_catch_card = False
                     hud_missing_since = None
                     disconnect_alert_sent = False
@@ -647,7 +687,9 @@ class FishingMacroEngine:
                     bar_bgr = self._bar_cap.grab(bar_rect)
                     bar_r = analyze_fishing_bar(bar_bgr, self._tracker)
                     btn_bgr = self._btn_cap.grab(btn_rect)
-                    btn_r = analyze_action_button(btn_bgr, bar_active=bar_r.panel_active)
+                    btn_r = analyze_action_button(
+                        btn_bgr, bar_active=bar_r.panel_active, tracker=self._btn_tracker
+                    )
                     self._refresh_all_previews(
                         btn_rect,
                         bar_rect,
@@ -691,7 +733,11 @@ class FishingMacroEngine:
                     if btn_r.is_reel_in:
                         # Confirm REEL_IN across 2 frames before skipping cast
                         time.sleep(0.03)
-                        btn_r2 = analyze_action_button(self._btn_cap.grab(btn_rect), bar_active=False)
+                        btn_r2 = analyze_action_button(
+                            self._btn_cap.grab(btn_rect),
+                            bar_active=False,
+                            tracker=self._btn_tracker,
+                        )
                         if btn_r2.is_reel_in:
                             hook_streak = 0
                             cast_in_wait_streak = 0
@@ -744,7 +790,7 @@ class FishingMacroEngine:
                 elif phase == "WAITING_BITE":
                     t0 = time.monotonic()
                     btn_bgr = self._btn_cap.grab(btn_rect)
-                    btn_r = analyze_action_button(btn_bgr, bar_active=False)
+                    btn_r = analyze_action_button(btn_bgr, bar_active=False, tracker=self._btn_tracker)
 
                     bar_bgr = None
                     bar_r = None
@@ -804,6 +850,11 @@ class FishingMacroEngine:
                     )
 
                     if elapsed >= bite_timeout:
+                        consecutive_bite_timeouts += 1
+                        if consecutive_bite_timeouts >= 2:
+                            # Self-heal if Roblox language or button scaling changed mid-session
+                            self._btn_tracker.reset()
+                            consecutive_bite_timeouts = 0
                         self._set_status("CASTING", "Bite timeout — resetting line...")
                         if btn_r.is_reel_in:
                             cx, cy, park_xy = self._button_center_and_park(btn_rect)
@@ -823,6 +874,7 @@ class FishingMacroEngine:
                         time.sleep(sleep_s)
 
                 elif phase == "HOOKING":
+                    consecutive_bite_timeouts = 0
                     self._set_status("HOOKING", "HOOK! Pressing to hook fish")
                     use_mouse_hook = (cast_mode == "mouse") or (cast_mode == "auto" and self._auto_prefer_mouse)
                     if use_mouse_hook:
@@ -849,7 +901,9 @@ class FishingMacroEngine:
                     bar_bgr = self._bar_cap.grab(bar_rect)
                     bar_r = analyze_fishing_bar(bar_bgr, self._tracker)
                     btn_bgr = self._btn_cap.grab(btn_rect)
-                    btn_r = analyze_action_button(btn_bgr, bar_active=bar_r.panel_active)
+                    btn_r = analyze_action_button(
+                        btn_bgr, bar_active=bar_r.panel_active, tracker=self._btn_tracker
+                    )
 
                     self._refresh_all_previews(
                         btn_rect,
@@ -902,6 +956,7 @@ class FishingMacroEngine:
                         time.sleep(sleep_s)
 
                 elif phase == "REELING":
+                    consecutive_bite_timeouts = 0
                     t0 = time.monotonic()
                     dt = max(0.003, t0 - last_frame_t)
                     last_frame_t = t0

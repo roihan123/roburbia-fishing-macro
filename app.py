@@ -37,6 +37,7 @@ from win_io import (
     VK_F7,
     VK_F8,
     VK_F9,
+    get_work_area_rect,
     init_dpi_awareness,
     set_app_user_model_id,
     set_window_dark_titlebar,
@@ -172,6 +173,107 @@ class FlatSlider(tk.Canvas):
         self.create_oval(kx - r, cy - r, kx + r, cy + r, fill=self._thumb, outline="")
 
 
+class FlatScrollbar(tk.Canvas):
+    """Borderless tonal vertical scrollbar that blends seamlessly with Dark/Light
+    themes and disappears cleanly when all content fits inside the viewport."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        command: Callable[..., None],
+        width: int = 10,
+    ) -> None:
+        super().__init__(parent, width=width, highlightthickness=0, bd=0, cursor="hand2")
+        self._command = command
+        self._first = 0.0
+        self._last = 1.0
+        self._dragging = False
+        self._drag_offset = 0.0
+        self._bg = "#08080a"
+        self._thumb = "#25252d"
+        self._accent = "#3b82f6"
+
+        self.bind("<Configure>", lambda _e: self._redraw())
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    def set_theme(self, bg: str, thumb: str, accent: str) -> None:
+        self._bg = bg
+        self._thumb = thumb
+        self._accent = accent
+        self.configure(bg=bg)
+        self._redraw()
+
+    def set(self, first: float, last: float) -> None:
+        self._first = max(0.0, min(1.0, float(first)))
+        self._last = max(self._first, min(1.0, float(last)))
+        self._redraw()
+
+    @property
+    def needs_scroll(self) -> bool:
+        return (self._last - self._first) < 0.998
+
+    def _thumb_coords(self) -> tuple[float, float]:
+        h = max(1, self.winfo_height())
+        pad = 8.0
+        usable = max(1.0, h - pad * 2.0)
+        frac = max(0.08, self._last - self._first)
+        thumb_h = max(26.0, min(usable, frac * usable))
+        max_top = max(0.0, usable - thumb_h)
+        denom = max(1e-6, 1.0 - (self._last - self._first))
+        top = pad + (self._first / denom) * max_top
+        return top, top + thumb_h
+
+    def _on_press(self, event: tk.Event) -> None:
+        if not self.needs_scroll:
+            return
+        y1, y2 = self._thumb_coords()
+        if y1 <= event.y <= y2:
+            self._dragging = True
+            self._drag_offset = event.y - y1
+        else:
+            self._dragging = True
+            self._drag_offset = (y2 - y1) * 0.5
+            self._move_to_y(event.y - self._drag_offset)
+        self._redraw()
+
+    def _on_drag(self, event: tk.Event) -> None:
+        if not self._dragging or not self.needs_scroll:
+            return
+        self._move_to_y(event.y - self._drag_offset)
+
+    def _on_release(self, _event: tk.Event) -> None:
+        if self._dragging:
+            self._dragging = False
+            self._redraw()
+
+    def _move_to_y(self, target_top: float) -> None:
+        h = max(1, self.winfo_height())
+        pad = 8.0
+        usable = max(1.0, h - pad * 2.0)
+        y1, y2 = self._thumb_coords()
+        thumb_h = y2 - y1
+        max_top = max(1.0, usable - thumb_h)
+        rel = max(0.0, min(1.0, (target_top - pad) / max_top))
+        visible = self._last - self._first
+        self._command("moveto", max(0.0, min(1.0 - visible, rel * (1.0 - visible))))
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        if not self.needs_scroll:
+            self.configure(cursor="")
+            return
+        self.configure(cursor="hand2")
+        w = self.winfo_width()
+        if w <= 2 or self.winfo_height() <= 20:
+            return
+        y1, y2 = self._thumb_coords()
+        cx = w // 2
+        col = self._accent if self._dragging else self._thumb
+        self.create_line(cx, y1, cx, y2, fill=col, width=4, capstyle=tk.ROUND)
+
+
 class FishingMacroApp:
     def __init__(self) -> None:
         init_dpi_awareness()
@@ -182,7 +284,7 @@ class FishingMacroApp:
 
         self.root = tk.Tk()
         self.root.title("Roburbia Fishing Macro — by roihan123")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
         self.root.attributes("-topmost", True)
 
         self._theme_name = self.config.theme if self.config.theme in THEMES else "dark"
@@ -215,6 +317,11 @@ class FishingMacroApp:
         self._build_ui()
         self._apply_theme()
         self._refresh_region_labels()
+        self._fit_window_to_screen()
+
+        self.root.bind_all("<MouseWheel>", self._on_mousewheel)
+        self.root.bind_all("<Button-4>", self._on_mousewheel)
+        self.root.bind_all("<Button-5>", self._on_mousewheel)
 
         self.hotkeys = HotkeyWatcher(
             {
@@ -276,9 +383,34 @@ class FishingMacroApp:
         return btn
 
     def _build_ui(self) -> None:
-        outer = tk.Frame(self.root, bd=0, highlightthickness=0)
-        outer.pack(fill="both", expand=True, padx=12, pady=12)
+        scroll_wrap = tk.Frame(self.root, bd=0, highlightthickness=0)
+        scroll_wrap.pack(fill="both", expand=True)
+        self._bg_frames.append(scroll_wrap)
+
+        self._vscroll = FlatScrollbar(scroll_wrap, command=self._on_scrollbar_move, width=10)
+        self._vscroll.pack(side="right", fill="y")
+
+        self._canvas = tk.Canvas(
+            scroll_wrap,
+            bd=0,
+            highlightthickness=0,
+            yscrollincrement=16,
+        )
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self._canvas.configure(yscrollcommand=self._on_canvas_yscroll)
+
+        self._content_host = tk.Frame(self._canvas, bd=0, highlightthickness=0)
+        self._bg_frames.append(self._content_host)
+        self._canvas_win = self._canvas.create_window(
+            (0, 0), window=self._content_host, anchor="nw"
+        )
+
+        outer = tk.Frame(self._content_host, bd=0, highlightthickness=0)
+        outer.pack(fill="both", expand=True, padx=(12, 2), pady=12)
         self._bg_frames.append(outer)
+
+        self._canvas.bind("<Configure>", self._on_canvas_configure)
+        self._content_host.bind("<Configure>", self._on_content_configure)
 
         # --- Top Bar (Title + Accent Dots + Dark/Light Toggle) ---
         top_bar = tk.Frame(outer, bd=0, highlightthickness=0)
@@ -707,6 +839,8 @@ class FishingMacroApp:
         acc = self._accent
 
         self.root.configure(bg=t["bg"])
+        self._canvas.configure(bg=t["bg"])
+        self._vscroll.set_theme(t["bg"], t["surface_hover"], acc)
         self.btn_theme.config(text="Light" if self._theme_name == "dark" else "Dark")
 
         for f in self._bg_frames:
@@ -798,6 +932,84 @@ class FishingMacroApp:
     def _set_cast_mode(self, key: str) -> None:
         self.engine.update_config(cast_input_mode=key)
         self._style_cast_mode_buttons()
+
+    # ------------------------------------------------------------------
+    # Responsive Window Sizing & Smooth Scrolling
+    # ------------------------------------------------------------------
+
+    def _fit_window_to_screen(self) -> None:
+        """Size and position the window cleanly inside the monitor work area
+        so smaller displays / higher Windows DPI scaling never clip the bottom."""
+        self.root.update_idletasks()
+        try:
+            wx, wy, ww, wh = get_work_area_rect()
+        except Exception:
+            wx, wy = 0, 0
+            ww = max(640, self.root.winfo_screenwidth())
+            wh = max(480, self.root.winfo_screenheight() - 60)
+
+        req_w = max(380, self._content_host.winfo_reqwidth() + 12)
+        req_h = max(420, self._content_host.winfo_reqheight())
+
+        # Reserve space for the native title bar and window borders
+        max_w = max(320, ww - 24)
+        max_h = max(340, wh - 56)
+
+        init_w = min(req_w, max_w)
+        init_h = min(req_h, max_h)
+        min_w = min(350, max_w)
+        min_h = min(380, max_h)
+
+        self.root.minsize(min_w, min_h)
+
+        pos_x = wx + max(8, min(ww - init_w - 16, (ww - init_w) // 2))
+        pos_y = wy + max(8, (wh - init_h - 36) // 2)
+        self.root.geometry(f"{init_w}x{init_h}{pos_x:+d}{pos_y:+d}")
+        self.root.after(20, self._sync_scrollregion)
+
+    def _on_canvas_configure(self, event: tk.Event) -> None:
+        if event.width > 1:
+            self._canvas.itemconfigure(self._canvas_win, width=event.width)
+            self.lbl_detail.configure(wraplength=max(200, event.width - 42))
+        self._sync_scrollregion()
+
+    def _on_content_configure(self, _event: tk.Event) -> None:
+        self._sync_scrollregion()
+
+    def _sync_scrollregion(self) -> None:
+        bbox = self._canvas.bbox("all")
+        if not bbox:
+            return
+        self._canvas.configure(scrollregion=bbox)
+        content_h = bbox[3] - bbox[1]
+        view_h = self._canvas.winfo_height()
+        if view_h > 1 and content_h <= view_h:
+            self._canvas.yview_moveto(0.0)
+            self._vscroll.set(0.0, 1.0)
+        else:
+            lo, hi = self._canvas.yview()
+            self._vscroll.set(lo, hi)
+
+    def _on_canvas_yscroll(self, first: str, last: str) -> None:
+        self._vscroll.set(float(first), float(last))
+
+    def _on_scrollbar_move(self, *args) -> None:
+        self._canvas.yview(*args)
+
+    def _on_mousewheel(self, event: tk.Event) -> None:
+        if self._overlay_open or not self._vscroll.needs_scroll:
+            return
+        if getattr(event, "num", None) == 4:
+            step = -2
+        elif getattr(event, "num", None) == 5:
+            step = 2
+        else:
+            delta = getattr(event, "delta", 0)
+            if delta == 0:
+                return
+            mag = max(1, abs(delta) // 40)
+            step = -mag if delta > 0 else mag
+        self._canvas.yview_scroll(step, "units")
 
     # ------------------------------------------------------------------
     # Actions & Calibration
@@ -1007,6 +1219,11 @@ class FishingMacroApp:
         self.root.after(55, self._poll_ui)
 
     def _on_close(self) -> None:
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            try:
+                self.root.unbind_all(seq)
+            except Exception:
+                pass
         self.hotkeys.stop()
         self.engine.shutdown()
         self.root.destroy()

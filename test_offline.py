@@ -20,11 +20,13 @@ import numpy as np
 from telemetry import TelemetryManager
 from vision import (
     BarTrackerState,
+    ButtonTemplateTracker,
     ReelController,
     analyze_action_button,
     analyze_cast_bar,
     analyze_catch_card,
     analyze_fishing_bar,
+    signature_similarity,
 )
 
 
@@ -215,8 +217,113 @@ def test_optional_real_screenshots() -> None:
         print("  PASS: Real 4-state screenshot suite verified!\n")
 
 
+def _make_synthetic_action_button(
+    text: str,
+    orange: bool = False,
+    dark: bool = False,
+    subtitle: str = "Space",
+    dots_only: bool = False,
+) -> np.ndarray:
+    """Render a realistic circular Roburbia action button for offline tests."""
+    img = np.full((160, 160, 3), (45, 70, 95), dtype=np.uint8)
+    if orange:
+        col = (60, 105, 225)
+    elif dark:
+        col = (98, 128, 42)
+    else:
+        col = (120, 155, 52)
+    cv2.circle(img, (80, 80), 68, col, -1)
+    cv2.circle(img, (80, 80), 60, (190, 210, 185), 2)
+    if dots_only:
+        for dx in (-12, 0, 12):
+            cv2.circle(img, (80 + dx, 76), 2, (245, 250, 250), -1)
+        return img
+    if text:
+        scale = 0.85 if len(text) <= 5 else (0.72 if len(text) <= 7 else 0.56)
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, 2)
+        cv2.putText(
+            img,
+            text,
+            (80 - tw // 2, 68 + th // 2),
+            cv2.FONT_HERSHEY_DUPLEX,
+            scale,
+            (245, 250, 250),
+            2,
+            cv2.LINE_AA,
+        )
+    if subtitle:
+        (sw, _sh), _ = cv2.getTextSize(subtitle, cv2.FONT_HERSHEY_SIMPLEX, 0.38, 1)
+        cv2.putText(
+            img,
+            subtitle,
+            (80 - sw // 2, 122),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.38,
+            (220, 230, 225),
+            1,
+            cv2.LINE_AA,
+        )
+    return img
+
+
+def test_multilanguage_action_button() -> None:
+    print("=== 4. Testing Multi-Language Action Button Detection & Auto-Learning ===")
+    # 1. Cold-start English & BUSY & HOOK & REEL
+    en_cast = _make_synthetic_action_button("CAST", subtitle="Space")
+    en_reel_in = _make_synthetic_action_button("REEL IN", subtitle="Space")
+    en_hook = _make_synthetic_action_button("HOOK!", orange=True, subtitle="Space")
+    en_busy = _make_synthetic_action_button("", dots_only=True)
+
+    assert analyze_action_button(en_cast).label == "CAST"
+    assert analyze_action_button(en_reel_in).label == "REEL_IN"
+    assert analyze_action_button(en_hook).label == "HOOK"
+    assert analyze_action_button(en_cast, bar_active=True).label == "REEL"
+    assert analyze_action_button(en_busy).label == "BUSY"
+
+    # 2. Bahasa Indonesia ("Pemeran" + "Luar Angkasa") and other non-English languages
+    for lang, cast_txt, reel_txt, sub_txt in [
+        ("Indonesian (Gulung)", "Pemeran", "Gulung", "Luar Angkasa"),
+        ("Indonesian (Tarik)", "Pemeran", "Tarik", "Luar Angkasa"),
+        ("Indonesian (2-word)", "Pemeran", "Tarik Tali", "Luar Angkasa"),
+        ("Spanish", "Lanzar", "Recoger", "Espacio"),
+        ("French", "Lancer", "Mouliner", "Espace"),
+    ]:
+        tracker = ButtonTemplateTracker()
+        b_cast = _make_synthetic_action_button(cast_txt, subtitle=sub_txt)
+        b_cast_hover = _make_synthetic_action_button(cast_txt, dark=True, subtitle=sub_txt)
+        b_reel = _make_synthetic_action_button(reel_txt, subtitle=sub_txt)
+        b_hook = _make_synthetic_action_button("Kait!", orange=True, subtitle=sub_txt)
+
+        # Cold-start: translated CAST must classify as CAST (never BUSY or REEL_IN)
+        r_cold = analyze_action_button(b_cast, tracker=tracker)
+        assert r_cold.label == "CAST", f"{lang} cold-start expected CAST, got {r_cold.label}"
+        assert r_cold.text_sig is not None
+
+        # Simulate first throw verification: text changes from CAST -> REEL_IN
+        r_post = analyze_action_button(b_reel, tracker=tracker)
+        assert r_post.text_sig is not None
+        sim_same = signature_similarity(
+            analyze_action_button(b_cast_hover, tracker=tracker).text_sig, r_cold.text_sig
+        )
+        sim_diff = signature_similarity(r_post.text_sig, r_cold.text_sig)
+        assert sim_same >= 0.76, f"{lang} hover sim too low: {sim_same:.3f}"
+        assert sim_diff <= 0.68, f"{lang} diff sim too high: {sim_diff:.3f}"
+
+        tracker.learn_cast(r_cold.text_sig)
+        tracker.learn_reel_in(r_post.text_sig)
+
+        assert analyze_action_button(b_cast, tracker=tracker).label == "CAST"
+        assert analyze_action_button(b_cast_hover, tracker=tracker).label == "CAST"
+        assert analyze_action_button(b_reel, tracker=tracker).label == "REEL_IN"
+        assert analyze_action_button(b_hook, tracker=tracker).label == "HOOK"
+        assert analyze_action_button(en_busy, tracker=tracker).label == "BUSY"
+        print(f"  {lang:22s}: cold=CAST, same={sim_same:.2f}, diff={sim_diff:.2f} -> learned CAST/REEL_IN OK")
+
+    print("  PASS: Multi-language action button detection verified!\n")
+
+
 def test_imports() -> None:
-    print("=== 4. Verifying All Modules & 64-bit Win32 Structs ===")
+    print("=== 5. Verifying All Modules & 64-bit Win32 Structs ===")
     import win_io
     import overlay
     import macro_engine
@@ -231,5 +338,6 @@ if __name__ == "__main__":
     test_daytime_sky_and_synthetic_card()
     test_telemetry_zero_disk_and_rolling_cap()
     test_reel_physics_100hz()
+    test_multilanguage_action_button()
     test_optional_real_screenshots()
     test_imports()

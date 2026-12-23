@@ -12,14 +12,18 @@
 External screen-reading AFK fishing macro for **Roburbia** (Roblox) to automate AFK money grinding via fishing.  
 Built with Python + OpenCV + native Win32 APIs — no memory reading, no DLL injection. It simply reads the on-screen HUD regions you select and sends standard keyboard/mouse inputs.
 
+<p align="center">
+  <img src="assets/preview.png" alt="Roburbia Fishing Macro — Dark & Light UI Preview" width="760" />
+</p>
+
 ## Features
 - **Full AFK Money Grind Loop**: Automatically casts at max orange power, waits for `HOOK!`, hooks on bite, reels the fish, logs the catch, waits out the `Landed it!` cooldown, and repeats.
-- **4-State Button Detection**: Distinguishes `CAST`, `REEL IN`, `HOOK!`, `REEL`, and `...` (`Landed it!`) regardless of tight or loose box calibration.
+- **Multi-Language 4-State Button Detection**: Distinguishes `CAST`, `REEL IN`, `HOOK!`, `REEL`, and `...` (`Landed it!`) in **any Roblox display language** (English, Bahasa Indonesia, Spanish, French, Japanese, etc.) by automatically learning your button's visual text signature on the first cast — regardless of tight or loose box calibration.
 - **Max-Power Cast Bar Tracking (`F5`)**: Reads the green → yellow → orange power bar in real time and releases right at peak power (with automatic `Space → Mouse` fallback).
 - **100 Hz Fast-Fish Reeling (`F6`)**: Uses 1ms Windows timer precision, blur-resistant fish tracking, both lime-green & amber-orange catch bar detection, and a predictive PD controller to prevent overshoot and bottom-bounce.
 - **Phone Monitoring via Discord Webhook**: Sends cropped catch card photos (fish, rarity, size, shift pay coins) + hourly recap embeds (with catch rate `/hr`, rarity breakdown, and an 8-fish collage) + optional disconnect alerts.
 - **Storage-Safe for Multi-Day AFK**: Local photo saving is **OFF by default** (hourly Discord collages are built in RAM using ~360 KB) so grinding AFK for days will never fill your drive. If enabled, it automatically prunes old photos to keep only the latest 100.
-- **Minimalist Borderless UI**: Dark & Light themes, selectable single accent color, live vision previews, and automatic **Roblox focus guard** (immediately releases Space/Mouse if you Alt-Tab).
+- **Responsive Resizable Minimalist UI**: Fits any monitor resolution and Windows DPI scaling (1366×768, 1080p @ 125%/150%, 1440p, 4K) with smooth scrolling when compact, Dark & Light themes, selectable single accent color, live vision previews, and automatic **Roblox focus guard** (immediately releases Space/Mouse if you Alt-Tab).
 
 ---
 
