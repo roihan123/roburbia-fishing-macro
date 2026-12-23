@@ -944,7 +944,7 @@ def render_debug_cast_bar(
     tw, th = 220, 36
     if bgr is None or bgr.size == 0:
         canvas = np.full((th, tw, 3), 24, dtype=np.uint8)
-        cv2.putText(canvas, "Press F5 while casting", (24, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (140, 140, 150), 1, cv2.LINE_AA)
+        cv2.putText(canvas, "No ROI (F5)", (66, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (140, 140, 150), 1, cv2.LINE_AA)
         return canvas
 
     vis = cv2.resize(bgr, (tw, th), interpolation=cv2.INTER_AREA)
@@ -969,8 +969,8 @@ def render_debug_cast_bar(
             cv2.LINE_AA,
         )
     else:
-        cv2.rectangle(vis, (4, 8), (110, 26), (12, 12, 14), -1)
-        cv2.putText(vis, "CAST BAR IDLE", (8, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.36, (150, 150, 160), 1, cv2.LINE_AA)
+        cv2.rectangle(vis, (4, 8), (52, 26), (12, 12, 14), -1)
+        cv2.putText(vis, "IDLE", (10, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 160), 1, cv2.LINE_AA)
     return cv2.cvtColor(vis, cv2.COLOR_BGR2RGB)
 
 

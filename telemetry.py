@@ -134,7 +134,7 @@ class TelemetryManager:
         self._past_hours: deque[Tuple[str, int]] = deque(maxlen=6)
 
         # Last Discord delivery feedback shown in GUI
-        self._last_status = "Logs ready"
+        self._last_status = "Ready"
 
         self._queue: queue.Queue = queue.Queue(maxsize=128)
         self._shutdown = threading.Event()
@@ -366,11 +366,11 @@ class TelemetryManager:
             url = self._webhook_url
             accent = self._accent_color
         if not url:
-            self._set_status("Paste a Discord Webhook URL first")
-            return False, "Paste a Discord Webhook URL first"
+            self._set_status("Paste webhook URL first")
+            return False, "Paste webhook URL first"
         if not (url.startswith("https://discord.com/api/webhooks/") or url.startswith("https://discordapp.com/api/webhooks/")):
-            self._set_status("Invalid Discord Webhook URL")
-            return False, "URL should start with https://discord.com/api/webhooks/..."
+            self._set_status("Invalid webhook URL")
+            return False, "Invalid webhook URL"
 
         embed = {
             "title": "Roburbia Fishing Macro Connected",
@@ -381,9 +381,9 @@ class TelemetryManager:
         }
         ok, err = self._post_discord(url, {"embeds": [embed]})
         if ok:
-            self._set_status("Discord test sent OK")
-            return True, "Discord test sent OK"
-        self._set_status(f"Discord error: {err}")
+            self._set_status("Test sent")
+            return True, "Test sent"
+        self._set_status(f"Err: {err}")
         return False, err
 
     def flush(self, timeout: float = 5.0) -> None:
@@ -559,7 +559,7 @@ class TelemetryManager:
         self._append_local_logs(row)
 
         if not url or not send_catches:
-            self._set_status(f"Logged catch #{catch_num}")
+            self._set_status(f"Saved #{catch_num}")
             return
 
         color = item.get("embed_color") or RARITY_COLORS.get(rarity, accent)
@@ -585,9 +585,9 @@ class TelemetryManager:
 
         ok, err = self._post_discord(url, {"embeds": [embed]}, files=files)
         if ok:
-            self._set_status(f"Sent catch #{catch_num} to Discord")
+            self._set_status(f"Sent #{catch_num}")
         else:
-            self._set_status(f"Saved locally (Discord: {err})")
+            self._set_status(f"Saved ({err})")
 
     def _handle_miss(self, item: dict[str, Any]) -> None:
         dt: datetime = item["dt"]
@@ -646,7 +646,7 @@ class TelemetryManager:
             accent = self._accent_color
 
         if not url or not send_hourly:
-            self._set_status(f"Hourly log saved ({bucket.catches} fish)")
+            self._set_status(f"Recap saved ({bucket.catches})")
             return
 
         fields = [
@@ -685,9 +685,9 @@ class TelemetryManager:
 
         ok, err = self._post_discord(url, {"embeds": [embed]}, files=files)
         if ok:
-            self._set_status(f"Sent hourly recap ({bucket.catches} fish)")
+            self._set_status(f"Recap sent ({bucket.catches})")
         else:
-            self._set_status(f"Recap failed: {err}")
+            self._set_status(f"Recap err: {err}")
 
     def _handle_disconnect(self, item: dict[str, Any]) -> None:
         dt: datetime = item["dt"]

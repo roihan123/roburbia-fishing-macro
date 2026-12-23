@@ -274,6 +274,105 @@ class FlatScrollbar(tk.Canvas):
         self.create_line(cx, y1, cx, y2, fill=col, width=4, capstyle=tk.ROUND)
 
 
+class InfoIcon(tk.Canvas):
+    """Subtle circular (i) badge that shows a compact themed tooltip on hover or click."""
+
+    def __init__(self, parent: tk.Misc, text: str) -> None:
+        super().__init__(parent, width=15, height=15, highlightthickness=0, bd=0, cursor="hand2")
+        self._text = text
+        self._bg = "#121216"
+        self._muted = "#83838e"
+        self._accent = "#3b82f6"
+        self._tip_bg = "#1b1b21"
+        self._tip_fg = "#f8f8fa"
+        self._hover = False
+        self._tip_win: Optional[tk.Toplevel] = None
+
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Destroy>", lambda _e: self.hide_tip())
+
+    def set_theme(self, bg: str, muted: str, accent: str, tip_bg: str, tip_fg: str) -> None:
+        self._bg = bg
+        self._muted = muted
+        self._accent = accent
+        self._tip_bg = tip_bg
+        self._tip_fg = tip_fg
+        self.configure(bg=bg)
+        self._redraw()
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        col = self._accent if self._hover else self._muted
+        self.create_oval(1, 1, 13, 13, outline=col, width=1)
+        self.create_text(7, 7, text="i", fill=col, font=("Segoe UI", 7, "bold"))
+
+    def _on_enter(self, _event: tk.Event) -> None:
+        self._hover = True
+        self._redraw()
+        self.show_tip()
+
+    def _on_leave(self, _event: tk.Event) -> None:
+        self._hover = False
+        self._redraw()
+        self.hide_tip()
+
+    def _on_click(self, _event: tk.Event) -> None:
+        if self._tip_win is not None:
+            self.hide_tip()
+        else:
+            self.show_tip()
+
+    def show_tip(self) -> None:
+        self.hide_tip()
+        try:
+            win = tk.Toplevel(self)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            win.configure(bg=self._accent)
+
+            inner = tk.Frame(win, bg=self._tip_bg, bd=0, highlightthickness=0)
+            inner.pack(padx=1, pady=1)
+
+            lbl = tk.Label(
+                inner,
+                text=self._text,
+                bg=self._tip_bg,
+                fg=self._tip_fg,
+                font=("Segoe UI", 8),
+                justify="left",
+                padx=8,
+                pady=6,
+            )
+            lbl.pack()
+
+            win.update_idletasks()
+            tw = win.winfo_reqwidth()
+            th = win.winfo_reqheight()
+            sw = self.winfo_screenwidth()
+            sh = self.winfo_screenheight()
+
+            x = self.winfo_rootx() + 18
+            y = self.winfo_rooty() + 18
+            if x + tw > sw - 12:
+                x = max(8, self.winfo_rootx() - tw - 6)
+            if y + th > sh - 48:
+                y = max(8, self.winfo_rooty() - th - 6)
+            win.geometry(f"+{x}+{y}")
+            self._tip_win = win
+        except Exception:
+            self._tip_win = None
+
+    def hide_tip(self) -> None:
+        if self._tip_win is not None:
+            try:
+                self._tip_win.destroy()
+            except Exception:
+                pass
+            self._tip_win = None
+
+
 class FishingMacroApp:
     def __init__(self) -> None:
         init_dpi_awareness()
@@ -309,6 +408,7 @@ class FishingMacroApp:
         self._accent_labels: list[tuple[tk.Widget, str]] = []
         self._tonal_buttons: list[tk.Button] = []
         self._sliders: list[FlatSlider] = []
+        self._info_icons: list[InfoIcon] = []
         self._mode_buttons: dict[str, tk.Button] = {}
         self._accent_dots: dict[str, tk.Canvas] = {}
         self._check_widgets: list[tk.Checkbutton] = []
@@ -381,6 +481,20 @@ class FishingMacroApp:
         btn = tk.Button(parent, **kw)
         self._tonal_buttons.append(btn)
         return btn
+
+    def _section_header(self, parent: tk.Misc, title: str, tip: str, pady=(9, 6)) -> tk.Frame:
+        hdr = tk.Frame(parent, bd=0, highlightthickness=0)
+        hdr.pack(fill="x", padx=12, pady=pady)
+        self._surface_frames.append(hdr)
+
+        lbl = tk.Label(hdr, text=title, font=("Segoe UI", 8, "bold"), bd=0)
+        lbl.pack(side="left")
+        self._muted_labels.append((lbl, "surface"))
+
+        icon = InfoIcon(hdr, tip)
+        icon.pack(side="left", padx=(5, 0), pady=(1, 0))
+        self._info_icons.append(icon)
+        return hdr
 
     def _build_ui(self) -> None:
         scroll_wrap = tk.Frame(self.root, bd=0, highlightthickness=0)
@@ -464,7 +578,7 @@ class FishingMacroApp:
         self.lbl_btn_pill = tk.Label(hdr_top, text="BTN: --", font=("Consolas", 8, "bold"), padx=8, pady=3, bd=0)
         self.lbl_btn_pill.pack(side="right", padx=(0, 6))
 
-        self.lbl_detail = tk.Label(hdr, text="Press F8 to start.", font=("Segoe UI", 8), anchor="w", bd=0)
+        self.lbl_detail = tk.Label(hdr, text="F8 to start", font=("Segoe UI", 8), anchor="w", bd=0)
         self.lbl_detail.pack(fill="x", padx=12, pady=(0, 10))
         self._muted_labels.append((self.lbl_detail, "surface"))
 
@@ -475,7 +589,7 @@ class FishingMacroApp:
 
         self.btn_toggle = tk.Button(
             ctrl_row,
-            text="Start AFK  (F8)",
+            text="Start  (F8)",
             command=self.toggle_macro,
             font=("Segoe UI", 10, "bold"),
             relief="flat",
@@ -492,13 +606,11 @@ class FishingMacroApp:
         # --- Live Vision Preview & Stats Card ---
         vis = self._card(outer, pady=(0, 8))
 
-        vis_hdr = tk.Frame(vis, bd=0, highlightthickness=0)
-        vis_hdr.pack(fill="x", padx=12, pady=(9, 6))
-        self._surface_frames.append(vis_hdr)
-
-        lbl_v = tk.Label(vis_hdr, text="LIVE VISION", font=("Segoe UI", 8, "bold"), bd=0)
-        lbl_v.pack(side="left")
-        self._muted_labels.append((lbl_v, "surface"))
+        vis_hdr = self._section_header(
+            vis,
+            "VISION",
+            "Live view of your selected boxes.\nUncheck Preview to save a bit of CPU.",
+        )
 
         self.var_preview = tk.BooleanVar(value=True)
         chk_prev = tk.Checkbutton(
@@ -528,7 +640,7 @@ class FishingMacroApp:
 
         self.lbl_btn_img = tk.Label(
             top_left,
-            text="BTN\nROI",
+            text="BTN",
             width=12,
             height=6,
             font=("Consolas", 8),
@@ -558,7 +670,7 @@ class FishingMacroApp:
 
         self.lbl_cast_img = tk.Label(
             left_col,
-            text="CAST BAR (F5)",
+            text="CAST BAR",
             width=30,
             height=2,
             font=("Consolas", 8),
@@ -583,24 +695,26 @@ class FishingMacroApp:
         # --- Calibration Card ---
         cal = self._card(outer, pady=(0, 8))
 
-        lbl_c = tk.Label(cal, text="REGIONS  (freeze-frame select)", font=("Segoe UI", 8, "bold"), anchor="w", bd=0)
-        lbl_c.pack(fill="x", padx=12, pady=(9, 6))
-        self._muted_labels.append((lbl_c, "surface"))
+        self._section_header(
+            cal,
+            "REGIONS",
+            "Press a hotkey to freeze your screen and drag a box.\nF7 & F6 are required. F5 & F4 are optional.",
+        )
 
         def _cal_row(btn_text: str, cmd) -> tk.Label:
             row = tk.Frame(cal, bd=0, highlightthickness=0)
             row.pack(fill="x", padx=12, pady=3)
             self._surface_frames.append(row)
-            b = self._tonal_btn(row, btn_text, cmd, width=22, pady=4, padx=8)
+            b = self._tonal_btn(row, btn_text, cmd, width=18, pady=4, padx=8)
             b.pack(side="left")
-            lbl = tk.Label(row, text="Not set", font=("Consolas", 8), bd=0)
+            lbl = tk.Label(row, text="--", font=("Consolas", 8), bd=0)
             lbl.pack(side="right")
             return lbl
 
-        self.lbl_btn_rect = _cal_row("Action Button  [F7]", self.select_button_region)
-        self.lbl_bar_rect = _cal_row("Fish Water Bar [F6]", self.select_bar_region)
-        self.lbl_cast_rect = _cal_row("Cast Power Bar [F5]", self.select_cast_bar_region)
-        self.lbl_card_rect = _cal_row("Catch Card     [F4]", self.select_catch_card_region)
+        self.lbl_btn_rect = _cal_row("Button   [F7]", self.select_button_region)
+        self.lbl_bar_rect = _cal_row("Fish Bar [F6]", self.select_bar_region)
+        self.lbl_cast_rect = _cal_row("Cast Bar [F5]", self.select_cast_bar_region)
+        self.lbl_card_rect = _cal_row("Catch    [F4]", self.select_catch_card_region)
 
         spacer = tk.Frame(cal, height=6, bd=0, highlightthickness=0)
         spacer.pack(fill="x")
@@ -609,9 +723,11 @@ class FishingMacroApp:
         # --- Tuning Card ---
         tune = self._card(outer, pady=(0, 8))
 
-        lbl_t = tk.Label(tune, text="TUNING", font=("Segoe UI", 8, "bold"), anchor="w", bd=0)
-        lbl_t.pack(fill="x", padx=12, pady=(9, 6))
-        self._muted_labels.append((lbl_t, "surface"))
+        self._section_header(
+            tune,
+            "TUNING",
+            "Cast Power: release point on the cast bar.\nCast Hold: backup hold time if F5 isn't set.\nDamping: higher = less bounce, lower = faster.\nFish Lead: helps catch fast darting fish.",
+        )
 
         # Segmented Cast Input Mode buttons (Auto | Mouse | Space)
         mode_row = tk.Frame(tune, bd=0, highlightthickness=0)
@@ -642,11 +758,11 @@ class FishingMacroApp:
             b.pack(side="left")
             self._mode_buttons[key] = b
 
-        self._add_slider(tune, "Target Cast Power", "cast_target_pct", 0.50, 0.99, 0.01, "%", 100.0)
-        self._add_slider(tune, "Fallback Cast Hold", "cast_hold_sec", 0.25, 2.50, 0.05, "s", 1.0)
-        self._add_slider(tune, "Post-Catch Wait", "post_catch_delay_sec", 0.40, 4.50, 0.10, "s", 1.0)
-        self._add_slider(tune, "Reel Damping (kd)", "kd_bar", 0.04, 0.28, 0.01, "", 1.0)
-        self._add_slider(tune, "Fast Fish Lead (kf)", "kd_fish", 0.00, 0.16, 0.01, "", 1.0)
+        self._add_slider(tune, "Cast Power", "cast_target_pct", 0.50, 0.99, 0.01, "%", 100.0)
+        self._add_slider(tune, "Cast Hold", "cast_hold_sec", 0.25, 2.50, 0.05, "s", 1.0)
+        self._add_slider(tune, "Catch Delay", "post_catch_delay_sec", 0.40, 4.50, 0.10, "s", 1.0)
+        self._add_slider(tune, "Damping", "kd_bar", 0.04, 0.28, 0.01, "", 1.0)
+        self._add_slider(tune, "Fish Lead", "kd_fish", 0.00, 0.16, 0.01, "", 1.0)
 
         # Bottom checkboxes
         opts = tk.Frame(tune, bd=0, highlightthickness=0)
@@ -656,7 +772,7 @@ class FishingMacroApp:
         self.var_focus = tk.BooleanVar(value=self.config.require_roblox_focus)
         chk_f = tk.Checkbutton(
             opts,
-            text="Roblox focus only",
+            text="Roblox only",
             variable=self.var_focus,
             command=lambda: self.engine.update_config(require_roblox_focus=self.var_focus.get()),
             font=("Segoe UI", 8),
@@ -670,7 +786,7 @@ class FishingMacroApp:
         self.var_topmost = tk.BooleanVar(value=True)
         chk_t = tk.Checkbutton(
             opts,
-            text="Always on top",
+            text="On top",
             variable=self.var_topmost,
             command=lambda: self.root.attributes("-topmost", self.var_topmost.get()),
             font=("Segoe UI", 8),
@@ -684,15 +800,14 @@ class FishingMacroApp:
         # --- Logging & Discord Card ---
         log_card = self._card(outer, pady=(0, 0))
 
-        log_hdr = tk.Frame(log_card, bd=0, highlightthickness=0)
-        log_hdr.pack(fill="x", padx=12, pady=(9, 4))
-        self._surface_frames.append(log_hdr)
+        log_hdr = self._section_header(
+            log_card,
+            "DISCORD",
+            "Paste a Discord channel Webhook URL to get catch\nphotos & hourly recaps on your phone.\nSave photos keeps up to 100 JPEGs in logs/photos.",
+            pady=(9, 4),
+        )
 
-        lbl_l = tk.Label(log_hdr, text="LOGS & DISCORD", font=("Segoe UI", 8, "bold"), bd=0)
-        lbl_l.pack(side="left")
-        self._muted_labels.append((lbl_l, "surface"))
-
-        self.lbl_log_status = tk.Label(log_hdr, text="Logs ready", font=("Segoe UI", 8), bd=0)
+        self.lbl_log_status = tk.Label(log_hdr, text="Ready", font=("Segoe UI", 8), bd=0)
         self.lbl_log_status.pack(side="right")
         self._accent_labels.append((self.lbl_log_status, "surface"))
 
@@ -734,9 +849,10 @@ class FishingMacroApp:
         self.var_save_photos = tk.BooleanVar(value=self.config.save_local_photos)
 
         for txt, var, key in [
-            ("Catch photos", self.var_dc_catches, "discord_send_catches"),
-            ("Hourly recap", self.var_dc_hourly, "discord_hourly_summary"),
+            ("Catches", self.var_dc_catches, "discord_send_catches"),
+            ("Hourly", self.var_dc_hourly, "discord_hourly_summary"),
             ("DC alert", self.var_dc_disc, "discord_disconnect_alert"),
+            ("Save photos", self.var_save_photos, "save_local_photos"),
         ]:
             c = tk.Checkbutton(
                 dc_opts,
@@ -748,38 +864,21 @@ class FishingMacroApp:
                 highlightthickness=0,
                 cursor="hand2",
             )
-            c.pack(side="left", padx=(0, 8))
+            c.pack(side="left", padx=(0, 6))
             self._check_widgets.append(c)
 
-        dc_opts2 = tk.Frame(log_card, bd=0, highlightthickness=0)
-        dc_opts2.pack(fill="x", padx=12, pady=(0, 6))
-        self._surface_frames.append(dc_opts2)
-
-        chk_sp = tk.Checkbutton(
-            dc_opts2,
-            text="Save photos locally (auto-keeps latest 100)",
-            variable=self.var_save_photos,
-            command=lambda: self.engine.update_config(save_local_photos=self.var_save_photos.get()),
-            font=("Segoe UI", 8),
-            bd=0,
-            highlightthickness=0,
-            cursor="hand2",
-        )
-        chk_sp.pack(side="left")
-        self._check_widgets.append(chk_sp)
-
-        # Action buttons row (Test | Send Recap | Open Logs)
+        # Action buttons row (Test | Recap | Logs)
         dc_btns = tk.Frame(log_card, bd=0, highlightthickness=0)
         dc_btns.pack(fill="x", padx=12, pady=(0, 10))
         self._surface_frames.append(dc_btns)
 
-        self._tonal_btn(dc_btns, "Test Webhook", self._on_test_webhook, padx=10, pady=4).pack(
+        self._tonal_btn(dc_btns, "Test", self._on_test_webhook, padx=12, pady=4).pack(
             side="left", padx=(0, 6)
         )
-        self._tonal_btn(dc_btns, "Send Recap", self._on_send_recap, padx=10, pady=4).pack(
+        self._tonal_btn(dc_btns, "Recap", self._on_send_recap, padx=12, pady=4).pack(
             side="left", padx=(0, 6)
         )
-        self._tonal_btn(dc_btns, "Open Logs", self._on_open_logs, padx=10, pady=4).pack(side="right")
+        self._tonal_btn(dc_btns, "Logs", self._on_open_logs, padx=12, pady=4).pack(side="right")
 
     def _add_slider(
         self,
@@ -885,6 +984,9 @@ class FishingMacroApp:
 
         for s in self._sliders:
             s.set_theme(t["surface"], t["surface_alt"], acc, t["text"])
+
+        for icon in self._info_icons:
+            icon.set_theme(t["surface"], t["muted"], acc, t["surface_alt"], t["text"])
 
         # Accent swatch dots
         for hex_col, dot in self._accent_dots.items():
@@ -1029,10 +1131,10 @@ class FishingMacroApp:
             else:
                 lbl.config(text=empty_txt, bg=t["surface"], fg=t["muted"])
 
-        _fmt(self.lbl_btn_rect, self.config.button_rect, "Not set")
-        _fmt(self.lbl_bar_rect, self.config.bar_rect, "Not set")
+        _fmt(self.lbl_btn_rect, self.config.button_rect, "--")
+        _fmt(self.lbl_bar_rect, self.config.bar_rect, "--")
         _fmt(self.lbl_cast_rect, self.config.cast_bar_rect, "Optional")
-        _fmt(self.lbl_card_rect, self.config.catch_card_rect, "Auto (or F4)")
+        _fmt(self.lbl_card_rect, self.config.catch_card_rect, "Auto")
 
     def _schedule_save(self) -> None:
         if self._save_timer_id is not None:
@@ -1073,25 +1175,25 @@ class FishingMacroApp:
 
     def select_button_region(self) -> None:
         self._launch_overlay(
-            prompt="Drag a box around the circular CAST / REEL IN / HOOK! button",
+            prompt="Box the CAST / HOOK button",
             config_key="button_rect",
         )
 
     def select_bar_region(self) -> None:
         self._launch_overlay(
-            prompt="Drag a box around the blue water column inside FISH ON!",
+            prompt="Box the blue FISH ON! bar",
             config_key="bar_rect",
         )
 
     def select_cast_bar_region(self) -> None:
         self._launch_overlay(
-            prompt="Drag a box around the horizontal green→orange Cast Power Bar",
+            prompt="Box the cast power bar",
             config_key="cast_bar_rect",
         )
 
     def select_catch_card_region(self) -> None:
         self._launch_overlay(
-            prompt="Drag a box around the Catch Result Card popup (PERFECT CATCH!)",
+            prompt="Box the catch card",
             config_key="catch_card_rect",
         )
 
@@ -1177,7 +1279,7 @@ class FishingMacroApp:
         # Primary Start / Pause button (single accent when idle, tonal lift when running)
         if snap.running:
             self.btn_toggle.config(
-                text="Pause AFK  (F8)",
+                text="Pause  (F8)",
                 bg=t["surface_alt"],
                 fg=t["text"],
                 activebackground=t["surface_hover"],
@@ -1185,7 +1287,7 @@ class FishingMacroApp:
             )
         else:
             self.btn_toggle.config(
-                text="Start AFK  (F8)",
+                text="Start  (F8)",
                 bg=acc,
                 fg=t["on_accent"],
                 activebackground=acc,
@@ -1219,6 +1321,8 @@ class FishingMacroApp:
         self.root.after(55, self._poll_ui)
 
     def _on_close(self) -> None:
+        for icon in self._info_icons:
+            icon.hide_tip()
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             try:
                 self.root.unbind_all(seq)

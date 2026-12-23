@@ -94,7 +94,7 @@ class RegionSelectorOverlay:
         canvas.create_text(
             banner_x,
             banner_y,
-            text=f"{prompt}   |   Drag to select  •  ESC / Right-Click to cancel",
+            text=f"{prompt}  •  ESC to cancel",
             fill="#f1f5f9",
             font=("Segoe UI", 11, "bold"),
             width=max(240, half_w * 2 - 24),

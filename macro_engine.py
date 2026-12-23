@@ -87,7 +87,7 @@ class MacroConfig:
 @dataclass
 class MacroSnapshot:
     state: str = "PAUSED"
-    detail: str = "Calibrate regions, then press F8 to start."
+    detail: str = "F8 to start"
     button_label: str = "NONE"
     running: bool = False
     holding_space: bool = False
@@ -98,7 +98,7 @@ class MacroSnapshot:
     misses: int = 0
     hourly_rate: float = 0.0
     fps: float = 0.0
-    telemetry_status: str = "Logs ready"
+    telemetry_status: str = "Ready"
     button_preview: Optional[np.ndarray] = None
     bar_preview: Optional[np.ndarray] = None
     cast_preview: Optional[np.ndarray] = None
@@ -141,7 +141,7 @@ class FishingMacroEngine:
         self._preview_enabled = True
 
         self._state = "PAUSED"
-        self._detail = "Press F8 to start AFK fishing."
+        self._detail = "F8 to start"
         self._button_label = "NONE"
         self._casts = 0
         self._hooks = 0
@@ -168,11 +168,11 @@ class FishingMacroEngine:
 
     def start(self) -> Tuple[bool, str]:
         if not self.is_calibrated():
-            return False, "Select both the Action Button (F7) and Fish Bar (F6) first."
+            return False, "Set F7 & F6 first"
         self._auto_prefer_mouse = False
         self._running.set()
         self.telemetry.mark_session_running(True)
-        return True, "Macro started."
+        return True, "Running"
 
     def stop(self) -> None:
         self._running.clear()
@@ -508,9 +508,9 @@ class FishingMacroEngine:
                             _hold_stop()
                             if cast_mode == "auto" and not self._auto_prefer_mouse:
                                 self._auto_prefer_mouse = True
-                                self._set_status("CASTING", "Space didn't charge — switching cast to Mouse")
+                                self._set_status("CASTING", "Switched cast to Mouse")
                             else:
-                                self._set_status("CASTING", "Cast bar didn't appear — retrying")
+                                self._set_status("CASTING", "No cast bar — retrying")
                             return "retry"
 
                         if bar_seen and elapsed >= 0.30:
@@ -586,9 +586,9 @@ class FishingMacroEngine:
         if still_cast_streak >= 8:
             if cast_mode == "auto" and not self._auto_prefer_mouse:
                 self._auto_prefer_mouse = True
-                self._set_status("CASTING", "Button still CAST — switching cast to Mouse")
+                self._set_status("CASTING", "Switched cast to Mouse")
             else:
-                self._set_status("CASTING", "Button still CAST — retrying throw")
+                self._set_status("CASTING", "Retrying cast")
             return "retry"
 
         return "thrown"
@@ -634,7 +634,7 @@ class FishingMacroEngine:
                 if not self._running.is_set():
                     if self._space.is_down or self._mouse.is_down:
                         self._release_all_inputs()
-                    self._set_status("PAUSED", "Press F8 (or Start) to run AFK fishing.")
+                    self._set_status("PAUSED", "F8 to start")
                     phase = "CASTING"
                     hook_streak = 0
                     cast_in_wait_streak = 0
@@ -655,7 +655,7 @@ class FishingMacroEngine:
 
                 if not btn_rect or not bar_rect:
                     self.stop()
-                    self._set_status("PAUSED", "Regions missing. Re-calibrate first.")
+                    self._set_status("PAUSED", "Set F7 & F6 first")
                     continue
 
                 # Check hourly summary timer whenever active
@@ -667,7 +667,7 @@ class FishingMacroEngine:
                         self._release_all_inputs()
                     was_unfocused = True
                     hud_missing_since = None
-                    self._set_status("WAIT_FOCUS", "Paused safely — click back into Roblox.")
+                    self._set_status("WAIT_FOCUS", "Click Roblox to resume")
                     self._refresh_all_previews(
                         btn_rect, bar_rect, cast_rect, cast_target, accent, min_interval=0.10
                     )
@@ -676,7 +676,7 @@ class FishingMacroEngine:
 
                 if was_unfocused:
                     was_unfocused = False
-                    self._set_status("WAIT_FOCUS", "Roblox focused — resuming...")
+                    self._set_status("WAIT_FOCUS", "Resuming...")
                     if not self._sleep_with_preview(
                         0.32, require_focus, btn_rect, bar_rect, cast_rect, cast_target, accent
                     ):
@@ -747,7 +747,7 @@ class FishingMacroEngine:
                             continue
 
                     if not btn_r.is_cast:
-                        self._set_status("CASTING", f"Waiting for CAST button (saw {btn_r.label})...")
+                        self._set_status("CASTING", f"Waiting for CAST ({btn_r.label})")
                         if not self._sleep_with_preview(
                             0.10, require_focus, btn_rect, bar_rect, cast_rect, cast_target, accent
                         ):
@@ -846,7 +846,7 @@ class FishingMacroEngine:
 
                     self._set_status(
                         "WAITING_BITE",
-                        f"Waiting for HOOK! ({elapsed:.1f}s / {bite_timeout:.0f}s) • btn={btn_r.label}",
+                        f"Waiting for bite ({elapsed:.1f}s)",
                     )
 
                     if elapsed >= bite_timeout:
@@ -855,7 +855,7 @@ class FishingMacroEngine:
                             # Self-heal if Roblox language or button scaling changed mid-session
                             self._btn_tracker.reset()
                             consecutive_bite_timeouts = 0
-                        self._set_status("CASTING", "Bite timeout — resetting line...")
+                        self._set_status("CASTING", "Timed out — recasting")
                         if btn_r.is_reel_in:
                             cx, cy, park_xy = self._button_center_and_park(btn_rect)
                             if (cast_mode == "mouse") or (cast_mode == "auto" and self._auto_prefer_mouse):
@@ -875,7 +875,7 @@ class FishingMacroEngine:
 
                 elif phase == "HOOKING":
                     consecutive_bite_timeouts = 0
-                    self._set_status("HOOKING", "HOOK! Pressing to hook fish")
+                    self._set_status("HOOKING", "Hooking!")
                     use_mouse_hook = (cast_mode == "mouse") or (cast_mode == "auto" and self._auto_prefer_mouse)
                     if use_mouse_hook:
                         cx, cy, park_xy = self._button_center_and_park(btn_rect)
@@ -926,7 +926,7 @@ class FishingMacroEngine:
                         continue
 
                     elapsed = time.monotonic() - phase_start
-                    self._set_status("WAIT_MINIGAME", f"Hooked — waiting for FISH ON! ({elapsed:.2f}s)")
+                    self._set_status("WAIT_MINIGAME", f"Hooked ({elapsed:.1f}s)")
 
                     if not retry_hook_sent and elapsed >= 0.30 and btn_r.is_hook:
                         retry_hook_sent = True
@@ -1061,14 +1061,14 @@ class FishingMacroEngine:
                                         card_captured = True
                                         self._set_status(
                                             "POST_CATCH",
-                                            f"Caught ({final.rarity})! Logging & preparing next cast...",
+                                            f"Caught! ({final.rarity})",
                                         )
                                 else:
                                     card_streak = 0
 
                         if not card_captured:
                             rem = max(0.0, end_t - time.monotonic())
-                            self._set_status("POST_CATCH", f"Checking catch card... ({rem:.1f}s)")
+                            self._set_status("POST_CATCH", f"Waiting ({rem:.1f}s)")
 
                         time.sleep(0.055)
 
