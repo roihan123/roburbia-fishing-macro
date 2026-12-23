@@ -71,5 +71,6 @@ Output: `dist\RoburbiaFishingMacro.exe`.
 
 ---
 
-## Credits
-Made by **[roihan123](https://github.com/roihan123)** — star the repo if it helped your grind!
+## Credits & License
+Made by **[roihan123](https://github.com/roihan123)** — star the repo if it helped your grind!  
+Free to use, edit, and fork for personal use — **no selling or commercial use** (see [`LICENSE`](LICENSE)).
